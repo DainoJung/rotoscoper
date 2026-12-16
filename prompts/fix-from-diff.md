@@ -1,6 +1,6 @@
 # 비교 결과로 수정 요청
 
-`compare.js`, `scroll-sequence.js`, `hover-probe.js`로 얻은 차이를 그대로 붙여 넣습니다.
+`compare.js`, `scroll-sequence.js`, `hover-probe.js`, `motion-trace.js`로 얻은 차이를 그대로 붙여 넣습니다.
 "더 비슷하게 해줘"보다 훨씬 정확하게 고쳐집니다.
 
 ```
@@ -18,7 +18,13 @@ Motion matches; only these values differ. Fix to the ORIGINAL values and re-meas
 Hover values measured on the original:
 - <component>: <property> <from> → <to>, transition <...>
 
-Keep all timing/easing as is. Print the same table with your new values after fixing.
+Timing measured from the moment each page's motion starts (not from page load):
+| ms after start | element | Original | Yours |
+|---|---|---|---|
+| 300 | app panel | y674 | y720 |
+
+Keep all timing/easing as is unless the timing table says otherwise.
+Print the same tables with your new values after fixing.
 ```
 
 ## 자주 쓰는 한 줄 요청
