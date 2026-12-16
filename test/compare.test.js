@@ -1,0 +1,51 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { parseDump, compareDumps, parseArgs } = require('../scripts/compare.js');
+
+const dump = (sections) => ['viewport 1440x900, page height 3000', ...sections.flatMap(([name, y, h, blocks]) => [`\n## ${name} — y${y} h${h}`, ...blocks])].join('\n');
+
+const hero = ['hero', 0, 900, ['H1 120,96,900x64 r0 fs56px lh60px ls-1.5px "Make it move"', 'A 600,200,240x52 r999']];
+const features = ['features', 900, 700, ['DIV 100,80,540x360 r24', 'DIV 800,80,540x360 r24']];
+const pricing = ['pricing', 1600, 600, ['H2 400,60,640x48 r0 fs40px lh44px ls-0.8px "Plans"']];
+
+test('a section dump reads back every field section-geometry writes', () => {
+  const [s] = parseDump(dump([hero]));
+  assert.deepStrictEqual(s.blocks[0], { tag: 'H1', x: 120, y: 96, w: 900, h: 64, r: 0, fs: 56, lh: 60, ls: -1.5, text: 'Make it move' });
+  assert.strictEqual(s.blocks[1].fs, null);
+});
+
+test('identical dumps report no differences', () => {
+  assert.strictEqual(compareDumps(dump([hero, features]), dump([hero, features])), 'No differences above tolerance.');
+});
+
+test('a missing section is reported once and the sections after it still pair up', () => {
+  const out = compareDumps(dump([hero, features, pricing]), dump([hero, ['pricing', 900, 600, pricing[3]]]));
+  assert.match(out, /\| features \| section \| y900 h700 \| missing \|/);
+  assert.doesNotMatch(out, /pricing/);
+});
+
+test('a font a few px off is reported even when position and size match', () => {
+  const smaller = ['pricing', 1600, 600, ['H2 400,60,640x48 r0 fs37px lh44px ls-0.8px "Plans"']];
+  assert.match(compareDumps(dump([pricing]), dump([smaller])), /H2 "Plans" \(fs\)/);
+});
+
+test('a block whose tag changed but whose box did not is not a difference', () => {
+  const asImg = ['features', 900, 700, ['IMG 100,80,540x360 r24', 'DIV 800,80,540x360 r24']];
+  assert.strictEqual(compareDumps(dump([features]), dump([asImg])), 'No differences above tolerance.');
+});
+
+test('a card resized in place is paired with its original and shows the size change', () => {
+  const row = ['features', 900, 700, ['DIV 100,80,270x460 r24', 'DIV 800,80,540x360 r24']];
+  const out = compareDumps(dump([features]), dump([row]));
+  assert.match(out, /\| features \| DIV#1 \(w,h\) \| DIV 100,80 540×360 r24 \| DIV 100,80 270×460 r24 \|/);
+  assert.doesNotMatch(out, /missing/);
+});
+
+test('a block with nothing near it is reported as missing, not paired far away', () => {
+  const one = ['features', 900, 700, ['DIV 100,80,540x360 r24']];
+  assert.match(compareDumps(dump([features]), dump([one])), /DIV 800,80 540×360 r24 \| missing \|/);
+});
+
+test('command line tolerances set the right fields', () => {
+  assert.deepStrictEqual(parseArgs(['a.txt', 'b.txt', '--tol', '2', '--font-tol', '1']).tol, { pos: 2, size: 2, font: 1 });
+});
