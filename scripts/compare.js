@@ -1,51 +1,172 @@
 /**
  * compare.js
- * Compare two section-geometry dumps (original vs rebuild) and produce a
- * markdown table of the differences. Sections are matched by order;
- * blocks inside a section are matched by order within the same tag.
+ * Compare two section-geometry dumps (original vs rebuild) and print a
+ * markdown table of the differences.
+ *
+ * Matching does not rely on the two DOMs looking alike:
+ *   - sections are aligned like a text diff (name and height decide a match),
+ *     so one missing or extra section does not shift every section after it;
+ *   - blocks inside a section are paired by nearest position and size,
+ *     whatever their tag (a Framer DIV may be an IMG in the rebuild).
  *
  * Node usage:
- *   node compare.js original.txt rebuild.txt [tolerancePx]
+ *   node compare.js original.txt rebuild.txt [--tol 4] [--font-tol 0.5] [--radius-tol 1]
  */
+const DEFAULT_TOL = { pos: 4, size: 4, radius: 1, font: 0.5, lineHeight: 1, letterSpacing: 0.2 };
+
+function num(v) {
+  if (v == null) return null;
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? n : null;
+}
+
 function parseDump(text) {
   const sections = [];
   let cur = null;
   for (const line of text.split('\n')) {
     const sec = line.match(/^## (.+?) — y(-?\d+) h(\d+)/);
-    if (sec) { cur = { name: sec[1], y: +sec[2], h: +sec[3], blocks: [] }; sections.push(cur); continue; }
-    const b = line.match(/^(\w+) (-?\d+),(-?\d+),(\d+)x(\d+) r(\d+)(?: fs([\d.]+)px)?/);
-    if (b && cur) cur.blocks.push({ tag: b[1], x: +b[2], y: +b[3], w: +b[4], h: +b[5], r: +b[6], fs: b[7] ? +b[7] : null });
+    if (sec) {
+      cur = { name: sec[1], y: +sec[2], h: +sec[3], blocks: [] };
+      sections.push(cur);
+      continue;
+    }
+    const b = line.match(/^(\w+) (-?\d+),(-?\d+),(\d+)x(\d+) r(\d+)(.*)$/);
+    if (!b || !cur) continue;
+    const rest = b[7];
+    const pick = (re) => { const m = rest.match(re); return m ? m[1] : null; };
+    cur.blocks.push({
+      tag: b[1], x: +b[2], y: +b[3], w: +b[4], h: +b[5], r: +b[6],
+      fs: num(pick(/ fs([\d.]+)px/)),
+      lh: num(pick(/ lh(-?[\d.]+)px/)),
+      ls: num(pick(/ ls(-?[\d.]+)px/)),
+      text: pick(/ "(.*)"$/),
+    });
   }
   return sections;
 }
 
-function compareDumps(origText, rebuildText, tol = 4) {
-  const A = parseDump(origText), B = parseDump(rebuildText);
-  const rows = ['| Section | Item | Original | Rebuild |', '|---|---|---|---|'];
-  for (let i = 0; i < Math.max(A.length, B.length); i++) {
-    const a = A[i], b = B[i];
-    if (!a || !b) { rows.push(`| ${a?.name || b?.name} | section | ${a ? 'present' : 'missing'} | ${b ? 'present' : 'missing'} |`); continue; }
-    if (Math.abs(a.h - b.h) > tol) rows.push(`| ${a.name} | height | ${a.h} | ${b.h} |`);
-    const byTag = (list) => list.reduce((m, x) => ((m[x.tag] ||= []).push(x), m), {});
-    const ta = byTag(a.blocks), tb = byTag(b.blocks);
-    for (const tag of new Set([...Object.keys(ta), ...Object.keys(tb)])) {
-      const la = ta[tag] || [], lb = tb[tag] || [];
-      if (la.length !== lb.length) rows.push(`| ${a.name} | ${tag} count | ${la.length} | ${lb.length} |`);
-      for (let k = 0; k < Math.min(la.length, lb.length); k++) {
-        const p = la[k], q = lb[k];
-        const diffs = ['x', 'y', 'w', 'h', 'r', 'fs'].filter((f) => p[f] != null && q[f] != null && Math.abs(p[f] - q[f]) > tol);
-        if (diffs.length) rows.push(`| ${a.name} | ${tag}#${k + 1} (${diffs.join(',')}) | ${p.x},${p.y} ${p.w}×${p.h} r${p.r}${p.fs ? ' fs' + p.fs : ''} | ${q.x},${q.y} ${q.w}×${q.h} r${q.r}${q.fs ? ' fs' + q.fs : ''} |`);
-      }
+function sectionCost(a, b) {
+  if (a.name === b.name) return 0;
+  return Math.min(1, Math.abs(a.h - b.h) / Math.max(a.h, b.h, 1));
+}
+
+function alignSections(A, B, gap = 0.6) {
+  const n = A.length, m = B.length;
+  const D = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = 1; i <= n; i++) D[i][0] = i * gap;
+  for (let j = 1; j <= m; j++) D[0][j] = j * gap;
+  for (let i = 1; i <= n; i++) {
+    for (let j = 1; j <= m; j++) {
+      D[i][j] = Math.min(
+        D[i - 1][j - 1] + sectionCost(A[i - 1], B[j - 1]),
+        D[i - 1][j] + gap,
+        D[i][j - 1] + gap,
+      );
     }
   }
-  return rows.join('\n');
+  const pairs = [];
+  let i = n, j = m;
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && D[i][j] === D[i - 1][j - 1] + sectionCost(A[i - 1], B[j - 1])) {
+      pairs.push([A[i - 1], B[j - 1]]); i--; j--;
+    } else if (i > 0 && D[i][j] === D[i - 1][j] + gap) {
+      pairs.push([A[i - 1], null]); i--;
+    } else {
+      pairs.push([null, B[j - 1]]); j--;
+    }
+  }
+  return pairs.reverse();
+}
+
+function blockDistance(p, q) {
+  return Math.abs(p.x - q.x) + Math.abs(p.y - q.y) + Math.abs(p.w - q.w) + Math.abs(p.h - q.h);
+}
+
+function overlapShare(p, q) {
+  const w = Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x);
+  const h = Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y);
+  if (w <= 0 || h <= 0) return 0;
+  return (w * h) / Math.min(p.w * p.h, q.w * q.h);
+}
+
+function pairBlocks(la, lb, maxDistance) {
+  const cand = [];
+  la.forEach((p, i) => lb.forEach((q, k) => {
+    const d = blockDistance(p, q), o = overlapShare(p, q);
+    if (d <= maxDistance || o >= 0.5) cand.push([d * (1 - o / 2), i, k]);
+  }));
+  cand.sort((a, b) => a[0] - b[0]);
+  const usedA = new Set(), usedB = new Set(), pairs = [];
+  for (const [, i, k] of cand) {
+    if (usedA.has(i) || usedB.has(k)) continue;
+    usedA.add(i); usedB.add(k);
+    pairs.push([la[i], lb[k]]);
+  }
+  return {
+    pairs,
+    missing: la.filter((_, i) => !usedA.has(i)),
+    extra: lb.filter((_, k) => !usedB.has(k)),
+  };
+}
+
+function fmt(b) {
+  let s = `${b.tag} ${b.x},${b.y} ${b.w}×${b.h} r${b.r}`;
+  if (b.fs != null) s += ` fs${b.fs}`;
+  if (b.lh != null) s += ` lh${b.lh}`;
+  if (b.ls != null) s += ` ls${b.ls}`;
+  return s;
+}
+
+function label(b, i) {
+  return b.text ? `${b.tag} "${b.text}"` : `${b.tag}#${i + 1}`;
+}
+
+function blockDiffs(p, q, tol) {
+  const checks = [['x', tol.pos], ['y', tol.pos], ['w', tol.size], ['h', tol.size], ['r', tol.radius],
+    ['fs', tol.font], ['lh', tol.lineHeight], ['ls', tol.letterSpacing]];
+  return checks.filter(([f, t]) => p[f] != null && q[f] != null && Math.abs(p[f] - q[f]) > t).map(([f]) => f);
+}
+
+function compareDumps(origText, rebuildText, tolerance = {}) {
+  const tol = { ...DEFAULT_TOL, ...tolerance };
+  const rows = ['| Section | Item | Original | Rebuild |', '|---|---|---|---|'];
+  for (const [a, b] of alignSections(parseDump(origText), parseDump(rebuildText))) {
+    if (!a || !b) {
+      const s = a || b;
+      rows.push(`| ${s.name} | section | ${a ? `y${a.y} h${a.h}` : 'missing'} | ${b ? `y${b.y} h${b.h}` : 'missing'} |`);
+      continue;
+    }
+    if (Math.abs(a.h - b.h) > tol.size) rows.push(`| ${a.name} | height | ${a.h} | ${b.h} |`);
+    const { pairs, missing, extra } = pairBlocks(a.blocks, b.blocks, Math.max(120, a.h * 0.25));
+    pairs.sort(([p], [q]) => a.blocks.indexOf(p) - a.blocks.indexOf(q)).forEach(([p, q]) => {
+      const d = blockDiffs(p, q, tol);
+      if (d.length) rows.push(`| ${a.name} | ${label(p, a.blocks.indexOf(p))} (${d.join(',')}) | ${fmt(p)} | ${fmt(q)} |`);
+    });
+    missing.forEach((p) => rows.push(`| ${a.name} | ${label(p, a.blocks.indexOf(p))} | ${fmt(p)} | missing |`));
+    extra.forEach((q) => rows.push(`| ${a.name} | ${label(q, b.blocks.indexOf(q))} (rebuild) | missing | ${fmt(q)} |`));
+  }
+  return rows.length > 2 ? rows.join('\n') : 'No differences above tolerance.';
+}
+
+function parseArgs(argv) {
+  const files = [], tol = {};
+  const flags = { '--tol': ['pos', 'size'], '--font-tol': ['font'], '--radius-tol': ['radius'] };
+  for (let i = 0; i < argv.length; i++) {
+    if (flags[argv[i]]) { for (const k of flags[argv[i]]) tol[k] = +argv[i + 1]; i++; }
+    else files.push(argv[i]);
+  }
+  return { files, tol };
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { parseDump, compareDumps };
+  module.exports = { parseDump, alignSections, pairBlocks, compareDumps, parseArgs, DEFAULT_TOL };
   if (require.main === module) {
     const fs = require('fs');
-    const [, , a, b, tol] = process.argv;
-    console.log(compareDumps(fs.readFileSync(a, 'utf8'), fs.readFileSync(b, 'utf8'), tol ? +tol : 4));
+    const { files, tol } = parseArgs(process.argv.slice(2));
+    if (files.length !== 2) {
+      console.error('usage: node compare.js original.txt rebuild.txt [--tol 4] [--font-tol 0.5] [--radius-tol 1]');
+      process.exit(1);
+    }
+    console.log(compareDumps(fs.readFileSync(files[0], 'utf8'), fs.readFileSync(files[1], 'utf8'), tol));
   }
 }

@@ -1,0 +1,14 @@
+{
+  "name": "site-motion-replicator",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Methodology and scripts for reproducing a website's layout, animation, hover and scroll motion by measurement.",
+  "license": "MIT",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node --test test/",
+    "extract": "node scripts/motion-extract.js",
+    "compare": "node scripts/compare.js",
+    "img-gen": "node scripts/img-gen.js"
+  }
+}

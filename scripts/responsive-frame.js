@@ -4,6 +4,12 @@
  * load the target page inside an iframe of a fixed width and run
  * section-geometry inside that frame.
  *
+ * Prefer `page.setViewportSize(BREAKPOINTS[i])` when your tool has it
+ * (Playwright, Aside REPL): the page then sees a real viewport. Device
+ * emulation (Playwright `devices`, Aside `page.emulate`) also sets touch and
+ * pixel ratio, which an iframe in a desktop window never reports.
+ * Use this iframe route when you can only run code inside one window.
+ *
  * Works when the target allows being framed (no X-Frame-Options / CSP
  * frame-ancestors block). The simplest way to satisfy same-origin is to
  * open any URL on the target origin first (even a 404 page) and replace

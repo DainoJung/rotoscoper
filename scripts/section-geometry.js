@@ -8,7 +8,9 @@
  *   - Playwright:      await page.evaluate(sectionGeometry, { minWidthRatio: 0.9 })
  *
  * Tip: scroll through the whole page first so lazy/entrance-animated
- * elements are mounted (see `scrollThrough` below).
+ * elements are mounted (see `scrollThrough` below). Entrance effects that
+ * replay go back to their start state when they leave the viewport, so
+ * measure those sections while they are in view (docs/pitfalls.md).
  */
 function sectionGeometry(opts = {}) {
   const {
@@ -59,8 +61,9 @@ function sectionGeometry(opts = {}) {
       const key = `${Math.round(q.x)},${Math.round(q.y + scrollY - y0)},${Math.round(q.width)}x${Math.round(q.height)}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const font = /^H/.test(e.tagName)
-        ? ` fs${st.fontSize} lh${st.lineHeight} ls${st.letterSpacing} "${e.innerText.replace(/\n/g, ' ').slice(0, 30)}"`
+      const label = () => (e.getAttribute('aria-label') || e.innerText).replace(/\s+/g, ' ').trim().slice(0, 30);
+      const font = /^H[1-6]$/.test(e.tagName)
+        ? ` fs${st.fontSize} lh${st.lineHeight} ls${st.letterSpacing} "${label()}"`
         : '';
       out.push(`${e.tagName} ${key} r${Math.round(parseFloat(st.borderRadius) || 0)}${font}`);
       if (seen.size >= maxBlocksPerSection) break;
