@@ -18,9 +18,9 @@ Give your coding agent a URL. Get a rebuild whose layout, animation, hover and s
 
 [Quick start](#quick-start) · [Head to head](#head-to-head) · [Benchmark](#benchmark) · [Commands](#commands) · [How it works](#how-it-works) · [FAQ](#faq)
 
-<img src="assets/showcase.gif" alt="A Framer landing page and its rebuild playing side by side: the same intro, the same scroll-driven scene where characters fly into a sentence" width="100%">
+<img src="assets/showcase.gif" alt="A landing page and its rebuild playing side by side: the same intro, the same scroll-driven scene where characters fly into a sentence" width="100%">
 
-<sub>Left: the original Framer site. Right: the rebuild Claude Code made with rotoscoper. Same load, same intro, same wheel input, recorded with <code>roto showcase</code>.</sub>
+<sub>Left: the original site. Right: the rebuild Claude Code made with rotoscoper. Same load, same intro, same wheel input, recorded with <code>roto showcase</code>.</sub>
 
 </div>
 
@@ -28,7 +28,9 @@ Give your coding agent a URL. Get a rebuild whose layout, animation, hover and s
 
 Paste a landing page link into any coding agent and you get something that looks close in a screenshot and feels wrong the moment you scroll. Springs are softer, staggers are slower, the scroll scene fires early, a 2×2 grid turns into four columns. The agent is guessing. From outside, a page shows results, never the settings behind them.
 
-Rotoscoper makes the agent stop guessing. It reads the real motion values out of the site's code (Framer appear effects, springs, beziers, GSAP timelines), measures the layout in a real browser, and diffs the rebuild against the original until the numbers agree.
+Rotoscoper gives the agent a way to check, from nothing but the link. It opens the original in a real browser and measures it: every section and block at three viewports, every frame of the intro, where each element sits at each scroll position, what a hover changes. Whatever motion values the published page gives away (springs, easings, delays, scroll ranges) are read as well. Then it measures the rebuild the same way and hands the agent the differences until the numbers agree.
+
+No account, no editor access, no export. Any public URL works, whatever it was built with.
 
 The name comes from rotoscoping, the animator's technique of tracing over live footage frame by frame to get motion exactly right.
 
@@ -44,7 +46,7 @@ Then, in Claude Code, Codex, Cursor or any agent that reads [Agent Skills](https
 /rotoscoper https://example.com
 ```
 
-or just ask: *"Rebuild https://example.com in this repo. Match its layout and motion on desktop, tablet and phone."*
+or just ask: *"Rebuild https://example.com in this repo. Match its layout and motion on desktop, tablet and phone."* The link is all it needs.
 
 The agent collects motion and layout, builds one batch of sections at a time, measures the rebuild against the original, fixes what the diff lists, and ends with a side-by-side video. It works in your existing project and stack; there is no template to start from.
 
@@ -78,12 +80,6 @@ Same agent, same model, same one-line request, one run each, nobody steering. On
 
 <sub>Coming soon: the original, Claude Code with only the link, <a href="https://github.com/JCodesMore/ai-website-cloner-template">ai-website-cloner-template</a> and rotoscoper, playing the same intro, scroll scene and hover in one grid.</sub>
 
-| | Original | Claude Code, link only | ai-website-cloner-template | Rotoscoper |
-|---|---|---|---|---|
-| Site 1 | – | – | – | – |
-| Site 2 | – | – | – | – |
-| Site 3 | – | – | – | – |
-
 ## Benchmark
 
 `roto bench` scores a rebuild against its original:
@@ -97,36 +93,28 @@ Selectors are given for the original only. The rebuild's elements are found by w
 
 ### Against other tools
 
-Every tool gets the same sites, the same model (Claude Opus 5.5), the same request and one run, with no human help. The prompts, the logs, the time and the cost of each run, the code and the built pages are published with the results.
-
-| Site | Tool | Layout match | Scroll match | Timing match | Hover match | Time | Cost |
-|---|---|---|---|---|---|---|---|
-| _coming soon_ | [screenshot-to-code](https://github.com/abi/screenshot-to-code) | – | – | – | – | – | – |
-| | [ai-website-cloner-template](https://github.com/JCodesMore/ai-website-cloner-template) | – | – | – | – | – | – |
-| | [open-lovable](https://github.com/firecrawl/open-lovable) | – | – | – | – | – | – |
-| | Claude Code, link only | – | – | – | – | – | – |
-| | Rotoscoper | – | – | – | – | – | – |
+[screenshot-to-code](https://github.com/abi/screenshot-to-code), [ai-website-cloner-template](https://github.com/JCodesMore/ai-website-cloner-template), [open-lovable](https://github.com/firecrawl/open-lovable), Claude Code with only the link, and rotoscoper each get the same link, the same model (Claude Opus 5.5), the same request and one run, with no human help. The prompts, the logs, the time and the cost of each run, the code and the built pages will be published with the results here.
 
 ### One rebuild over time
 
-| Site | Rebuild | Sections | Layout match | Median error | Scroll match | Timing match | Hover match |
-|---|---|---|---|---|---|---|---|
-| Kaviyan (Framer template) | Rotoscoper, finished | 20/20 | 84.5% | 0 px | 92.7% | 88.2% | – |
-| Kaviyan (Framer template) | Rotoscoper, early stage | 20/20 | 23.2% | 15 px | 15.9% | 0% | – |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/bench-kaviyan-dark.png">
+  <img src="assets/bench-kaviyan.png" alt="Kaviyan, a landing page template. Layout match: finished 84.5%, early stage 23.2%. Scroll match: 92.7% and 15.9%. Timing match: 88.2% and 0%." width="100%">
+</picture>
 
 The early stage is a build deployed partway through, with every section in place and the spacing and the intro still off. The finished one is the same project after the remaining measure-and-fix rounds. Both were made with a person steering; a benchmark of one-command runs against other tools is on the way.
 
-Run it on your own sites with [`bench/sites.json`](bench/sites.json) as the template:
+The numbers are in [`bench/results/kaviyan.json`](bench/results/kaviyan.json). Run it on your own sites with [`bench/sites.json`](bench/sites.json) as the template; `--image` draws the results as above:
 
 ```bash
-npx -y rotoscoper bench bench/sites.json
+npx -y rotoscoper bench bench/sites.json --json results.json --image results.png
 ```
 
 ## Why it works
 
 | | A link and a prompt | Rotoscoper |
 |---|---|---|
-| Motion values | Guessed from how the page looks | Read from the site's code: springs, beziers, delays, staggers, scroll ranges |
+| Motion values | Guessed from how the page looks | Read from the published page where it ships them, measured frame by frame where it doesn't |
 | Layout | Eyeballed from screenshots | Measured per section and block at 3 viewports |
 | Scroll scenes | Approximated | Sampled at fixed scrollY on both pages and diffed |
 | Intro timing | "Looks about right" | Recorded frame by frame and aligned on each page's own motion start |
@@ -144,7 +132,7 @@ What made the difference in practice:
 
 | Command | Description |
 |---|---|
-| `roto extract <url>` | Motion values from the published HTML, CSS and JS: Framer, CSS, GSAP, Webflow, JS springs |
+| `roto extract <url>` | Motion values the published page ships: CSS, JS springs, GSAP, Framer, Webflow |
 | `roto measure <url>` | Each section and the blocks in it: x, y, size, radius, font size |
 | `roto compare <original> <rebuild>` | A table of layout differences; each side is a URL or a saved `measure` dump |
 | `roto scroll <url>... --selector <css> --points 0,450,900` | Element positions at each scrollY |
@@ -153,7 +141,7 @@ What made the difference in practice:
 | `roto trace-diff a.json b.json --anchor <name>` | Timing differences, aligned on each page's own motion start |
 | `roto frames <original> <rebuild> --clip x,y,w,h --out <dir>` | Two rows of frames for glows, canvas and WebGL |
 | `roto showcase <original> <rebuild>... --out video.mp4` | The pages side by side or in a grid, driven by the same waits, scrolls and hovers, as MP4 or GIF |
-| `roto bench <sites.json>` | Layout, scroll, timing and hover match for each rebuild, in one table |
+| `roto bench <sites.json>` | Layout, scroll, timing and hover match for each rebuild, as a table and an image |
 | `roto capture <url> --out shot.png` | Reference screenshots: viewport, full page or one element |
 | `roto assets <url>` | Images (largest size offered), fonts and videos downloaded and mapped to where the page uses them |
 
@@ -193,8 +181,8 @@ The method lives in [`skills/rotoscoper`](skills/rotoscoper/SKILL.md). Its refer
 **Does it copy the site's code?**
 No. It reads values (timings, easings, sizes) and the agent writes new code from them in your stack. It does download the page's images, fonts and videos, so the rebuild looks the same; see [Not intended for](#not-intended-for).
 
-**Which sites work best?**
-Framer, hand-written CSS and GSAP sites give the most complete motion values. Webflow gives interaction counts with details in its JSON. Canvas and WebGL give almost nothing as values; `roto trace` and `roto frames` show them frame by frame instead.
+**Does it work on any site?**
+Any public URL, whatever built it. Motion values the page ships with (CSS, JS springs, GSAP, Framer, Webflow) are read; everything else is measured in a real browser frame by frame: positions, opacity, scroll and hover. Canvas and WebGL are compared as frames with `roto frames`.
 
 **Which agents does it work with?**
 Any agent that reads Agent Skills: Claude Code, Codex, Cursor, Gemini CLI, OpenCode and more. The CLI runs anywhere Node runs.

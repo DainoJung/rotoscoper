@@ -52,3 +52,15 @@ test('results read as one markdown table, with a dash where a score was not aske
   const md = table([{ site: 'Kaviyan', rebuild: 'Rotoscoper', sections: '20/20', layoutMatch: 84.2, medianError: 0, scrollMatch: null, timingMatch: 42.9, hoverMatch: 100 }]);
   assert.match(md, /\| Kaviyan \| Rotoscoper \| 20\/20 \| 84.2% \| 0 px \| – \| 42.9% \| 100% \|$/);
 });
+
+test('the image draws a row per score anyone has, a labelled bar per rebuild, the first in ink', () => {
+  const { benchHtml } = require('../src/bench-image.js');
+  const html = benchHtml([
+    { site: 'Kaviyan', rebuild: 'Rotoscoper', layoutMatch: 84.5, scrollMatch: 92.7, timingMatch: null, hoverMatch: null },
+    { site: 'Kaviyan', rebuild: 'Link only <v1>', layoutMatch: 23.2, scrollMatch: null, timingMatch: null, hoverMatch: null },
+  ]);
+  assert.deepStrictEqual([...html.matchAll(/class="name">([^<]+)/g)].map((m) => m[1]), ['Layout match', 'Scroll match']);
+  assert.match(html, /class="bar lead">\s*<span class="who">Rotoscoper<\/span>\s*<span class="track"><i style="width:84.5%"><\/i><\/span>\s*<span class="val">84.5%<\/span>/);
+  assert.match(html, /<span class="who">Link only &lt;v1&gt;<\/span>\s*<span class="track"><\/span>\s*<span class="val">–<\/span>/);
+  assert.throws(() => benchHtml([], { theme: 'sepia' }), /--theme takes light or dark/);
+});
