@@ -11,4 +11,6 @@ module.exports = {
   ...require('./assets.js'),
   ...require('./showcase.js'),
   ...require('./bench.js'),
+  ...require('./bench-image.js'),
+  ...require('./element-match.js'),
 };

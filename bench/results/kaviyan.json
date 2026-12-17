@@ -1,0 +1,24 @@
+[
+  {
+    "site": "Kaviyan, a landing page template",
+    "rebuild": "Rotoscoper, finished",
+    "sections": "20/20",
+    "layoutMatch": 84.5,
+    "medianError": 0,
+    "scrollMatch": 92.7,
+    "timingMatch": 88.2,
+    "startError": 0,
+    "hoverMatch": null
+  },
+  {
+    "site": "Kaviyan, a landing page template",
+    "rebuild": "Rotoscoper, early stage",
+    "sections": "20/20",
+    "layoutMatch": 23.2,
+    "medianError": 15,
+    "scrollMatch": 15.9,
+    "timingMatch": 0,
+    "startError": null,
+    "hoverMatch": null
+  }
+]

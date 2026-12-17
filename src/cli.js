@@ -13,6 +13,7 @@ const { captureFrames, writeStrip } = require('./frame-strip.js');
 const { collectAssets, summary } = require('./assets.js');
 const { showcase, DEFAULT_STEPS } = require('./showcase.js');
 const { runBench, table } = require('./bench.js');
+const { renderBenchImage } = require('./bench-image.js');
 
 const BROWSER = {
   viewport: { type: 'string', default: 'desktop', help: 'desktop (1440x900), tablet (810x1080), phone (390x844) or WIDTHxHEIGHT' },
@@ -253,20 +254,22 @@ const COMMANDS = {
     },
   },
   bench: {
-    usage: 'bench <bench.json>',
-    summary: 'Score each rebuild against its original: layout, scroll, timing and hover match, one table',
+    usage: 'bench <bench.json | results.json> [--image bench.png]',
+    summary: 'Score each rebuild against its original: layout, scroll, timing and hover match, as a table and an image',
     options: {
       ...OUT,
       viewport: BROWSER.viewport,
       settle: { type: 'string', default: '800', help: 'ms to let each section settle in view' },
       json: { type: 'string', help: 'also write the raw results to this JSON file' },
+      image: { type: 'string', help: 'also draw the results as a PNG (from a results JSON, nothing is measured again)' },
+      theme: { type: 'string', default: 'light', help: 'light or dark, for --image' },
     },
     async run({ positionals, values }) {
       need(positionals, 1, this.usage);
       const config = JSON.parse(fs.readFileSync(positionals[0], 'utf8'));
       const viewport = config.viewport || values.viewport;
       const opts = { viewport, waitMs: 1500 };
-      const results = await runBench(config, {
+      const results = Array.isArray(config) ? config : await runBench(config, {
         measureUrl: async (url) => (await withPages([url], opts, (page) => measure(page, { settleMs: +values.settle })))[0],
         scrollUrl: async (url, s) => (await withPages([url], opts, (page) => scrollSequence(page, s)))[0],
         elementsUrl: async (url, { waitMs, ...o }) => (await withPages([url], { viewport, waitMs }, (page) => page.evaluate(visibleElements, o)))[0],
@@ -275,6 +278,10 @@ const COMMANDS = {
         log: (line) => process.stderr.write(`${line}\n`),
       });
       if (values.json) fs.writeFileSync(values.json, JSON.stringify(results, null, 2) + '\n');
+      if (values.image) {
+        await renderBenchImage(results, values.image, { theme: values.theme, note: `Measured with roto bench · ${viewport} viewport` });
+        process.stderr.write(`wrote ${values.image}\n`);
+      }
       emit(table(results), values.out);
     },
   },

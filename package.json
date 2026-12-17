@@ -1,7 +1,7 @@
 {
   "name": "rotoscoper",
   "version": "0.4.0",
-  "description": "Measure a website's layout, animation, hover and scroll motion, and diff a rebuild against it. A CLI and an agent skill.",
+  "description": "Give your coding agent a link and get the site back with its layout, animation, hover and scroll motion matched by measurement. An agent skill and a CLI.",
   "license": "MIT",
   "repository": {
     "type": "git",
