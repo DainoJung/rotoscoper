@@ -17,7 +17,7 @@ Common with 3D or cylindrical layouts and effects that follow the cursor.
 **Fix:** dump the runtime transforms (each card's rotateY, translateX/Z, perspective) and ask again with those numbers.
 
 ### 4. Background tabs stop animations
-Browsers stop requestAnimationFrame in hidden tabs, so rotation and entrances look frozen. `smr` runs headless and is not affected; your own browser tool may be.
+Browsers stop requestAnimationFrame in hidden tabs, so rotation and entrances look frozen. `roto` runs headless and is not affected; your own browser tool may be.
 **Fix:** before measuring in your own browser, count rAF calls per second:
 ```js
 await page.evaluate(() => new Promise(r => { let n = 0, t = performance.now();
@@ -31,7 +31,7 @@ With a new brand's copy, an effect that flies to a word in a sentence lands else
 
 ### 6. The audit has no hover colour
 It says "a background appears" without the value.
-**Fix:** read the real colour with `smr hover`. Cards may differ from one another.
+**Fix:** read the real colour with `roto hover`. Cards may differ from one another.
 
 ### 7. External modules are missing from the audit
 Smooth scrolling and other loaded modules do not show their internals in the editor.
@@ -47,7 +47,7 @@ Building and fixing every batch in an AI builder burns credits fast.
 
 ### 10. Timing looks off but is the same
 The original may start its intro after a large background image loads while the rebuild starts at once. Compared from page open, a correct rebuild looks about 0.3 s early or late.
-**Fix:** `smr trace` both pages and `smr trace-diff` them. The first frame an element moves is the most accurate anchor; the moment a class is removed (`--class-gone`) can be up to one frame early.
+**Fix:** `roto trace` both pages and `roto trace-diff` them. The first frame an element moves is the most accurate anchor; the moment a class is removed (`--class-gone`) can be up to one frame early.
 
 ### 11. A downscaled screenshot shows differences that are not there
 Thin strokes, small icons and 1px borders vanish when a screenshot is shrunk. An arrow inside a button looked missing and was there at full size.
@@ -59,16 +59,16 @@ Leave out a row pinned to the bottom of the screen (a calendar strip, for one) a
 
 ### 13. Entrance effects hide again off screen
 Entrances with replay return to their start state (transparent, pushed down) when they leave the viewport. Measured from the top after scrolling through, they report their start positions, because `getBoundingClientRect` includes transforms.
-**Fix:** `smr measure` brings each section into view and lets it settle first. Raise `--settle` for slow entrances.
+**Fix:** `roto measure` brings each section into view and lets it settle first. Raise `--settle` for slow entrances.
 
 ### 14. The site's CSP blocks the measuring code
 Code that uses `eval` or `new Function` fails on pages with a strict content security policy.
-**Fix:** pass CSS selector strings, not functions. Every `smr` command does.
+**Fix:** pass CSS selector strings, not functions. Every `roto` command does.
 
 ### 15. A glass panel is darker or muddier than the original
 Some sites do not use `backdrop-filter`: they paint a pre-blurred copy of the background photo inside the panel and keep it aligned with the photo behind. Replace that with `backdrop-filter` or a flat colour and the panel goes muddy.
-**Fix:** a blurred image held in a CSS variable in `smr images` means this technique. `smr img gen` makes the blurred copy from the generated background; align it the same way, computing each panel's `background-position` and `background-size` from the background's position and crop on screen.
+**Fix:** a blurred image held in a CSS variable in `roto images` means this technique. `roto img gen` makes the blurred copy from the generated background; align it the same way, computing each panel's `background-position` and `background-size` from the background's position and crop on screen.
 
 ### 16. A cycling screen measured once
 When a hero swaps demo screens every few seconds, one measurement only holds the screen showing at that moment. Mixed with measurements taken at other times, it produces false differences.
-**Fix:** find which screen shows when (from the code or `smr trace`) and measure each screen at its own time.
+**Fix:** find which screen shows when (from the code or `roto trace`) and measure each screen at its own time.

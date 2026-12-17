@@ -9,7 +9,7 @@
  *   - blocks inside a section are paired by nearest position and size,
  *     whatever their tag (a Framer DIV may be an IMG in the rebuild).
  *
- * CLI: smr compare <original> <rebuild> [--tol 4] [--font-tol 0.5] [--radius-tol 1]
+ * CLI: roto compare <original> <rebuild> [--tol 4] [--font-tol 0.5] [--radius-tol 1]
  */
 const DEFAULT_TOL = { pos: 4, size: 4, radius: 1, font: 0.5, lineHeight: 1, letterSpacing: 0.2 };
 
