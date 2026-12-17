@@ -1,5 +1,10 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+  <img src="assets/logo-light.svg" alt="" width="88">
+</picture>
+
 # rotoscoper
 
 ### Your agent clones the look. Rotoscoper clones the motion.
@@ -69,7 +74,9 @@ Same agent, same model, same one-line request, one run each, nobody steering. On
 <!-- Video: assets/head-to-head.mp4, a 2x2 grid recorded with
      roto showcase <original> <link-only> <cloner> <rotoscoper> --grid 2x2 --steps "..." -->
 
-> **Coming soon:** the original, Claude Code with only the link, [ai-website-cloner-template](https://github.com/JCodesMore/ai-website-cloner-template) and rotoscoper, playing the same intro, scroll scene and hover in one grid.
+<img src="assets/head-to-head.png" alt="Four panes waiting for the head-to-head recording: the original, Claude Code with only the link, ai-website-cloner-template and rotoscoper" width="100%">
+
+<sub>Coming soon: the original, Claude Code with only the link, <a href="https://github.com/JCodesMore/ai-website-cloner-template">ai-website-cloner-template</a> and rotoscoper, playing the same intro, scroll scene and hover in one grid.</sub>
 
 | | Original | Claude Code, link only | ai-website-cloner-template | Rotoscoper |
 |---|---|---|---|---|
