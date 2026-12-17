@@ -8,34 +8,45 @@
  * Entrance effects that replay go back to their start state once they leave
  * the viewport, so a section is only measured while it is on screen.
  *
+ * Sections are found by following the element that holds most of the page
+ * height down to where it splits into blocks (wrappers with display:contents
+ * are looked through) and are told apart by layout size, not on-screen size,
+ * so an entrance effect that shrinks a section does not hide it.
+ *
  * The in-page parts (`findSections`, `measureSection`, `scrollThrough`) are
  * self-contained and can be passed to any Playwright-compatible `page.evaluate`.
  */
 function findSections(opts = {}) {
-  const { minWidthRatio = 0.9, minSectionHeight = 120, sectionSelector = null } = opts;
+  const { minWidthRatio = 0.5, minSectionHeight = 120, sectionSelector = null } = opts;
   const W = innerWidth;
-  const isWide = (e) => {
+  const size = (e) => {
+    if (e instanceof HTMLElement) return [e.offsetWidth, e.offsetHeight];
     const r = e.getBoundingClientRect();
-    return r.width >= W * minWidthRatio && r.height > minSectionHeight;
+    return [r.width, r.height];
   };
-  let sections;
-  if (sectionSelector) {
-    sections = [...document.querySelectorAll(sectionSelector)];
-  } else {
-    const wide = [...document.querySelectorAll('body *')].filter(isWide);
-    sections = wide.filter((e) =>
-      e.parentElement &&
-      [...e.parentElement.children].filter(isWide).length >= 2 &&
-      !wide.some((o) => o !== e && o.contains(e) &&
-        o.parentElement && [...o.parentElement.children].filter(isWide).length >= 2));
-  }
-  document.querySelectorAll('[data-roto-section]').forEach((e) => e.removeAttribute('data-roto-section'));
-  sections.forEach((s, i) => s.setAttribute('data-roto-section', String(i)));
-  return { count: sections.length, header: `viewport ${W}x${innerHeight}, page height ${document.documentElement.scrollHeight}` };
+  const kids = (e) => [...e.children].flatMap((c) => {
+    const st = getComputedStyle(c);
+    if (st.display === 'contents') return kids(c);
+    if (st.display === 'none' || st.position === 'fixed' || st.position === 'absolute') return [];
+    const [w, h] = size(c);
+    return w >= W * minWidthRatio && h > minSectionHeight ? [c] : [];
+  });
+  const split = (e) => {
+    const list = kids(e);
+    const total = list.reduce((n, c) => n + size(c)[1], 0);
+    return list.flatMap((c) => (size(c)[1] > total * 0.6 && kids(c).length ? split(c) : [c]));
+  };
+  const sections = sectionSelector ? [...document.querySelectorAll(sectionSelector)] : split(document.body);
+  const pathOf = (e) => {
+    const path = [];
+    for (let n = e; n && n !== document.body; n = n.parentElement) path.unshift([...n.parentElement.children].indexOf(n));
+    return path;
+  };
+  return { paths: sections.map(pathOf), header: `viewport ${W}x${innerHeight}, page height ${document.documentElement.scrollHeight}` };
 }
 
-function measureSection({ index, maxBlocks = 45 }) {
-  const s = document.querySelector(`[data-roto-section="${index}"]`);
+function measureSection({ path, maxBlocks = 45 }) {
+  const s = path.reduce((e, i) => (e ? e.children[i] : null), document.body);
   if (!s) return '';
   const W = innerWidth;
   const isBlock = (e, st) =>
@@ -75,17 +86,17 @@ async function scrollThrough(opts = {}) {
   scrollTo(0, 0);
 }
 
-async function measure(page, { sectionSelector = null, settleMs = 1000, maxBlocks = 45, minWidthRatio = 0.9 } = {}) {
+async function measure(page, { sectionSelector = null, settleMs = 1000, maxBlocks = 45, minWidthRatio = 0.5 } = {}) {
   await page.evaluate(scrollThrough, {});
-  const { count, header } = await page.evaluate(findSections, { sectionSelector, minWidthRatio });
+  const { paths, header } = await page.evaluate(findSections, { sectionSelector, minWidthRatio });
   const out = [header];
-  for (let index = 0; index < count; index++) {
-    await page.evaluate((i) => {
-      const s = document.querySelector(`[data-roto-section="${i}"]`);
+  for (const path of paths) {
+    await page.evaluate((p) => {
+      const s = p.reduce((e, i) => (e ? e.children[i] : null), document.body);
       if (s) scrollTo(0, s.getBoundingClientRect().top + scrollY);
-    }, index);
+    }, path);
     await page.waitForTimeout(settleMs);
-    out.push(await page.evaluate(measureSection, { index, maxBlocks }));
+    out.push(await page.evaluate(measureSection, { path, maxBlocks }));
   }
   await page.evaluate(() => scrollTo(0, 0));
   return out.join('\n');

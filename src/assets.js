@@ -1,0 +1,159 @@
+/**
+ * assets.js
+ * Download every file a page draws with: images at the largest size the page
+ * offers, the fonts it loads with their @font-face family, weight and style,
+ * and its videos. Write a manifest that maps each original URL to its local
+ * file and web path, with where and how the page shows it (size, fit,
+ * position, CSS variable), so the rebuild puts each one back the same way.
+ *
+ * Files are named by what the server says they are: a CDN can send AVIF for a
+ * URL ending in .png.
+ */
+const fs = require('fs');
+const path = require('path');
+const { scrollThrough } = require('./section-geometry.js');
+const { imageInventory } = require('./image-inventory.js');
+
+const TYPES = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif', 'image/gif': 'gif',
+  'image/svg+xml': 'svg', 'image/x-icon': 'ico', 'font/woff2': 'woff2', 'font/woff': 'woff', 'font/ttf': 'ttf',
+  'font/otf': 'otf', 'application/font-woff2': 'woff2', 'application/font-woff': 'woff', 'application/x-font-ttf': 'ttf',
+  'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov',
+};
+
+function extFor(contentType, url) {
+  const type = String(contentType || '').split(';')[0].trim().toLowerCase();
+  if (TYPES[type]) return TYPES[type];
+  const m = new URL(url).pathname.match(/\.([a-z0-9]{2,5})$/i);
+  return m ? m[1].toLowerCase() : 'bin';
+}
+
+function baseName(url) {
+  const last = decodeURIComponent(new URL(url).pathname.split('/').pop() || 'file');
+  return last.replace(/\.[a-z0-9]{2,5}$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'file';
+}
+
+function webPath(file) {
+  const rel = path.relative(process.cwd(), file).split(path.sep).join('/');
+  return rel.startsWith('public/') ? `/${rel.slice('public/'.length)}` : rel;
+}
+
+function fontFaces() {
+  const out = [];
+  const walk = (rules, base) => {
+    for (const r of rules) {
+      if (r.cssRules) walk(r.cssRules, base);
+      if (!(r instanceof CSSFontFaceRule)) continue;
+      const src = r.style.getPropertyValue('src');
+      const urls = [...src.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map((m) => m[1]).filter((u) => !u.startsWith('data:'))
+        .map((u) => new URL(u, base).href);
+      out.push({
+        family: r.style.getPropertyValue('font-family').replace(/["']/g, '').trim(),
+        weight: r.style.getPropertyValue('font-weight') || '400',
+        style: r.style.getPropertyValue('font-style') || 'normal',
+        unicodeRange: r.style.getPropertyValue('unicode-range') || null,
+        urls,
+      });
+    }
+  };
+  for (const sheet of document.styleSheets) {
+    try { walk(sheet.cssRules, sheet.href || location.href); } catch (_) { /* cross-origin sheet: its fonts are caught as requests */ }
+  }
+  return out;
+}
+
+function videoList() {
+  return [...document.querySelectorAll('video')].map((v) => {
+    const r = v.getBoundingClientRect();
+    const st = getComputedStyle(v);
+    return {
+      url: v.currentSrc || v.src || (v.querySelector('source') || {}).src || null,
+      poster: v.poster || null,
+      rendered: [Math.round(r.width), Math.round(r.height)],
+      fit: st.objectFit, position: st.objectPosition,
+      autoplay: v.autoplay, loop: v.loop, muted: v.muted, playsInline: v.playsInline,
+    };
+  }).filter((v) => v.url && !v.url.startsWith('blob:'));
+}
+
+async function download(url, dir, taken, referer) {
+  if (url.startsWith('data:')) {
+    const m = url.match(/^data:([^;,]+)(;base64)?,(.*)$/s);
+    if (!m) throw new Error('unreadable data URL');
+    const body = m[2] ? Buffer.from(m[3], 'base64') : Buffer.from(decodeURIComponent(m[3]));
+    return save(body, `inline.${extFor(m[1], 'data:x')}`, dir, taken);
+  }
+  const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 rotoscoper', Referer: referer, Accept: '*/*' } });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const body = Buffer.from(await res.arrayBuffer());
+  return save(body, `${baseName(url)}.${extFor(res.headers.get('content-type'), url)}`, dir, taken);
+}
+
+function save(body, name, dir, taken) {
+  let file = name, n = 2;
+  while (taken.has(file)) file = name.replace(/(\.[a-z0-9]+)$/, `-${n++}$1`);
+  taken.add(file);
+  fs.mkdirSync(dir, { recursive: true });
+  const full = path.join(dir, file);
+  fs.writeFileSync(full, body);
+  return { file: full, href: webPath(full), bytes: body.length };
+}
+
+async function pool(items, size, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  }));
+  return out;
+}
+
+async function collectAssets(openPage, browser, url, { viewport = 'desktop', sectionSelector = 'body', dir = 'public/assets' } = {}) {
+  const requested = { font: new Set(), media: new Set() };
+  const page = await openPage(browser, url, {
+    viewport, waitMs: 1500,
+    beforeGoto: (p) => p.on('request', (r) => { if (requested[r.resourceType()]) requested[r.resourceType()].add(r.url()); }),
+  });
+  await page.evaluate(scrollThrough, {});
+  const inventory = await page.evaluate(imageInventory, { sectionSelector });
+  const faces = await page.evaluate(fontFaces);
+  const videos = await page.evaluate(videoList);
+  await page.context().close();
+
+  const taken = new Set();
+  const failed = [];
+  const fetchOne = async (u, kind) => {
+    try { return await download(u, path.join(dir, kind), taken, url); } catch (e) { failed.push(`${u}: ${e.message}`); return null; }
+  };
+
+  const images = (await pool(inventory.images, 6, async (im) => ({ ...im, ...(await fetchOne(im.url, 'images')) })))
+    .filter((im) => im.file);
+  const fontUrls = [...new Set([...faces.flatMap((f) => f.urls.slice(0, 1)), ...requested.font])];
+  const fontFiles = new Map((await pool(fontUrls, 6, async (u) => [u, await fetchOne(u, 'fonts')])).filter(([, f]) => f));
+  const fonts = fontUrls.filter((u) => fontFiles.has(u)).map((u) => {
+    const face = faces.find((f) => f.urls.includes(u));
+    return { url: u, ...fontFiles.get(u), family: face ? face.family : null, weight: face ? face.weight : null, style: face ? face.style : null, unicodeRange: face ? face.unicodeRange : null };
+  });
+  const videoUrls = [...new Set([...videos.map((v) => v.url), ...requested.media])];
+  const videoFiles = new Map((await pool(videoUrls, 3, async (u) => [u, await fetchOne(u, 'videos')])).filter(([, f]) => f));
+  const videoEntries = videoUrls.filter((u) => videoFiles.has(u))
+    .map((u) => ({ url: u, ...videoFiles.get(u), ...(videos.find((v) => v.url === u) || {}) }));
+
+  return { page: url, viewport: inventory.viewport, section: sectionSelector, images, fonts, videos: videoEntries, failed };
+}
+
+function summary(manifest) {
+  const mb = (list) => (list.reduce((n, x) => n + (x.bytes || 0), 0) / 1e6).toFixed(1);
+  const lines = [
+    `images  ${manifest.images.length} (${mb(manifest.images)} MB)`,
+    `fonts   ${manifest.fonts.length} (${mb(manifest.fonts)} MB): ${[...new Set(manifest.fonts.map((f) => f.family).filter(Boolean))].join(', ') || '–'}`,
+    `videos  ${manifest.videos.length} (${mb(manifest.videos)} MB)`,
+  ];
+  if (manifest.failed.length) lines.push(`failed  ${manifest.failed.length}:`, ...manifest.failed.map((f) => `  ${f}`));
+  return lines.join('\n');
+}
+
+module.exports = { collectAssets, fontFaces, videoList, extFor, baseName, summary };

@@ -1,7 +1,8 @@
 /**
  * image-inventory.js
- * List every raster image a section uses, so each one can be replaced by a
- * generated image of the same size, crop and role (see img-gen.js).
+ * List every raster image a section uses with where and how it is shown, so
+ * each one can be downloaded and put back in the same place (see assets.js).
+ * An <img> with a srcset is listed by its largest candidate.
  *
  * Finds <img> (including lazy data-src and <picture> sources), video posters,
  * SVG <image>, CSS background images, and CSS custom properties that hold an
@@ -10,7 +11,7 @@
  * too, marked visible: false.
  *
  * Runs in the page: `page.evaluate(imageInventory, { sectionSelector: '#hero' })`.
- * CLI: roto images <url> --section '#hero' --out spec/img/inventory.json
+ * CLI: roto assets <url> --section '#hero'
  */
 async function imageInventory(opts = {}) {
   const { sectionSelector = 'body', minSize = 16 } = opts;
@@ -29,6 +30,14 @@ async function imageInventory(opts = {}) {
       if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = ''; } else cur += ch;
     }
     return [...out, cur.trim()];
+  };
+
+  const largest = (srcset) => {
+    const list = [...String(srcset || '').matchAll(/\s*([^\s,][^\s]*?)(?:\s+([\d.]+[wx]))?\s*(?:,|$)/g)]
+      .map((m) => [m[1], m[2]]).filter((c) => c[0] && !c[0].startsWith('data:'));
+    if (!list.length) return null;
+    const size = (d) => (d && /^[\d.]+[wx]$/.test(d) ? parseFloat(d) * (d.endsWith('x') ? 1000 : 1) : 1);
+    return list.reduce((a, b) => (size(b[1]) > size(a[1]) ? b : a))[0];
   };
 
   const natural = (src) => new Promise((resolve) => {
@@ -73,8 +82,8 @@ async function imageInventory(opts = {}) {
     });
     const big = r.width >= minSize && r.height >= minSize;
     if (e.tagName === 'IMG') {
-      const src = e.currentSrc || e.getAttribute('src') || e.getAttribute('data-src');
-      if (src) add(src, { ...base(), kind: 'img', fit: st.objectFit, position: st.objectPosition, role: role(r, st, src, e.alt), natural: e.naturalWidth ? [e.naturalWidth, e.naturalHeight] : null });
+      const src = largest(e.getAttribute('srcset')) || e.currentSrc || e.getAttribute('src') || e.getAttribute('data-src');
+      if (src) add(src, { ...base(), kind: 'img', fit: st.objectFit, position: st.objectPosition, role: role(r, st, src, e.alt), natural: null });
       const pic = e.parentElement && e.parentElement.tagName === 'PICTURE' ? e.parentElement : null;
       if (pic) for (const s of pic.querySelectorAll('source')) {
         const first = (s.getAttribute('srcset') || '').split(',')[0].trim().split(' ')[0];

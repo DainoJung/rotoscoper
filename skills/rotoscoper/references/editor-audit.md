@@ -1,6 +1,6 @@
 # Motion values from the editor's AI (read-only audit)
 
-For when the member can open the original in its editor: their own project, or a template they remixed under its licence. Written for Framer; Webflow, Figma (with a plugin) and other editors with a built-in AI work the same way. Without editor access, use `roto extract <url>`.
+For when the user can open the original in its editor: their own project, or a template they remixed under its licence. Written for Framer; Webflow, Figma (with a plugin) and other editors with a built-in AI work the same way. Without editor access, use `roto extract <url>`.
 
 **Tips**
 - Always start with "Do not change anything". Without it, the AI may edit the project.
@@ -40,7 +40,7 @@ hidden/visible layers, stack direction, gaps, paddings, column counts, font size
 Say "same as desktop" when identical. Provide it as one downloadable markdown file.
 ```
 
-## 4. Code files verbatim (the member's own project only)
+## 4. Code files verbatim (the user's own project only)
 
 ```
 Do not change anything. Export the complete, verbatim source of every code file in this project
@@ -48,4 +48,4 @@ Do not change anything. Export the complete, verbatim source of every code file 
 Provide it as one downloadable markdown file.
 ```
 
-> Use 4 only for code the member wrote or may clearly reuse. Most marketplace templates forbid redistributing their code.
+> Use 4 only for code the user wrote or may clearly reuse. Most marketplace templates forbid redistributing their code.

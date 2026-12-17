@@ -39,7 +39,7 @@ async function launch() {
   }
 }
 
-async function openPage(browser, url, { viewport = 'desktop', waitMs = 1500, waitUntil = 'load' } = {}) {
+async function openPage(browser, url, { viewport = 'desktop', waitMs = 1500, waitUntil = 'load', beforeGoto = null } = {}) {
   const vp = parseViewport(viewport);
   const context = await browser.newContext({
     viewport: { width: vp.width, height: vp.height },
@@ -47,6 +47,7 @@ async function openPage(browser, url, { viewport = 'desktop', waitMs = 1500, wai
     hasTouch: vp.mobile,
   });
   const page = await context.newPage();
+  if (beforeGoto) beforeGoto(page);
   await page.goto(url, { waitUntil, timeout: 60000 });
   if (waitMs) await page.waitForTimeout(waitMs);
   return page;

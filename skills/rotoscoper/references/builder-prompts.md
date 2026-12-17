@@ -4,17 +4,17 @@ For when an AI builder (Lovable, Bolt, v0) builds the batches and you measure an
 
 ## Build one batch
 
-Attach `<batch>-motion.md` (from `roto extract` or an editor audit), `<batch>-geometry.txt` (from `roto measure`), `img/manifest.json` (generated images) and 1–3 screenshots of the batch.
+Attach `<batch>-motion.md` (from `roto extract` or an editor audit), `<batch>-geometry.txt` (from `roto measure`), `assets.json` (from `roto assets`, with the files in `public/assets/`) and 1–3 screenshots of the batch.
 
 ```
 Attached <batch>-motion.md is the exact animation/interaction audit for <SECTIONS>, and
 <batch>-geometry.txt is the layout measured on the live original at 1440px
 (TAG x,y relative to section top, WxH, rN radius, fs font size, section heights).
 Match BOTH: same layout AND same motion.
-img/manifest.json lists the generated images: put each "out" file where its
-"original" was used, with the same object-fit/position ("fit", "position"),
-and set entries with a "variable" through that CSS custom property.
-Never link or download the original images.
+assets.json lists every image, font and video with its local "href": put each
+image where its "url" was used, with the same object-fit/position ("fit",
+"position"), set uses with a "variable" through that CSS custom property, and
+declare one @font-face per font file with its family, weight and style.
 
 Rules:
 - Use the exact numbers. Framer "spring with duration + bounce" → {type:'spring', duration, bounce};

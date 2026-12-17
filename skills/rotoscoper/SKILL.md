@@ -26,8 +26,8 @@ npx -y rotoscoper <command>
 | `roto trace-diff a.json b.json --anchor <name>` | Timing differences, with both recordings aligned on their own motion start |
 | `roto frames <original> <rebuild> --clip x,y,w,h --out <dir>` | Two rows of frames for effects geometry cannot measure: glows, canvas, WebGL |
 | `roto capture <url> --out shot.png [--full \| --section <css>]` | Reference screenshots |
-| `roto images <url> --section <css>` | Every image a section uses, with its size, crop and role |
-| `roto img plan\|gen\|derive` | Replacement images planned, generated and fitted to the exact size (needs ffmpeg) |
+| `roto showcase <original> <rebuild> --out showcase.mp4` | Both pages recorded side by side with the same load, scrolls and hovers (`--steps`), as MP4 or GIF |
+| `roto assets <url>` | The page's images (largest size offered), fonts and videos downloaded, each mapped to where and how the page uses it |
 
 Browser commands take `--viewport desktop|tablet|phone|WxH` (1440×900, 810×1080, 390×844) and `--wait <ms>`. `roto <command> --help` lists every option.
 
@@ -36,13 +36,14 @@ Browser commands take `--viewport desktop|tablet|phone|WxH` (1440×900, 810×108
 Keep the material in `spec/` in the project. After each step, write what is done, what still differs and what comes next to `spec/PROGRESS.md`; read it first when resuming.
 
 1. **Collect.** Do it for every page, and for desktop, tablet and phone.
-   - Motion: `roto extract <url> > spec/<page>-motion.md`. If the member can open the original in its editor (Framer, Webflow), an editor audit gives more: [references/editor-audit.md](references/editor-audit.md).
+   - Motion: `roto extract <url> > spec/<page>-motion.md`. If the user can open the original in its editor (Framer, Webflow), an editor audit gives more: [references/editor-audit.md](references/editor-audit.md).
    - Layout: `roto measure <url> --viewport <vp> > spec/<page>-<vp>.txt`.
-   - Scroll scenes, hover states and images: `roto scroll`, `roto hover`, `roto images --out spec/img/inventory.json`.
+   - Scroll scenes and hover states: `roto scroll`, `roto hover`.
+   - Assets: `roto assets <url> --out spec/assets.json` for every page.
    - Screenshots: `roto capture --full` for each page and viewport.
    - What extract cannot give (order and timing set by a script, such as a `setTimeout` that removes a class): read that function in the site's code.
 2. **Split** into batches. The first batch is the shared layout (header, menu, buttons, footer, page transitions) and the hero; after that, 4–6 sections per batch.
-3. **Images.** Never use the original's images or feed them to a generator. `roto img plan` → write each prompt as [references/images.md](references/images.md) says → `roto img gen`. Without an image generator, use plain placeholders of the planned size and say so. Draw logos and icons as SVG.
+3. **Assets.** Use the files `roto assets` downloaded, wired up as [references/assets.md](references/assets.md) says. Fonts go in before any size is tuned.
 4. **Build** one batch with the exact numbers:
    - A Framer spring with duration and bounce stays `{ type: 'spring', duration, bounce }`. Stiffness, damping and mass springs, cubic-bezier tweens, delays and staggers stay as given.
    - Text entrances split by word or line animate each token.
@@ -61,4 +62,4 @@ When a number will not converge, read [references/pitfalls.md](references/pitfal
 
 ## Report
 
-End with a table per page (original vs rebuild), what could not be matched and why, and every value chosen without a source.
+End with a table per page (original vs rebuild), what could not be matched and why, and every value chosen without a source. Record `roto showcase <original> <local> --out spec/showcase.mp4` for the home page so the user can see the match, and give its path.
