@@ -1,18 +1,35 @@
 {
   "name": "rotoscoper",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Measure a website's layout, animation, hover and scroll motion, and diff a rebuild against it. A CLI and an agent skill.",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/DainoJung/rotoscoper.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DainoJung/rotoscoper.git"
+  },
   "homepage": "https://github.com/DainoJung/rotoscoper#readme",
-  "keywords": ["agent-skill", "claude-code", "website-clone", "animation", "framer", "gsap", "playwright", "visual-diff"],
-  "engines": { "node": ">=18.3" },
+  "keywords": [
+    "agent-skill",
+    "claude-code",
+    "website-clone",
+    "animation",
+    "framer",
+    "gsap",
+    "playwright",
+    "visual-diff"
+  ],
+  "engines": {
+    "node": ">=18.3"
+  },
   "main": "src/index.js",
   "bin": {
     "rotoscoper": "bin/roto.js",
     "roto": "bin/roto.js"
   },
-  "files": ["bin", "src"],
+  "files": [
+    "bin",
+    "src"
+  ],
   "scripts": {
     "test": "node --test test/"
   },

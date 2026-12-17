@@ -67,7 +67,7 @@ Code that uses `eval` or `new Function` fails on pages with a strict content sec
 
 ### 15. A glass panel is darker or muddier than the original
 Some sites do not use `backdrop-filter`: they paint a pre-blurred copy of the background photo inside the panel and keep it aligned with the photo behind. Replace that with `backdrop-filter` or a flat colour and the panel goes muddy.
-**Fix:** a blurred image held in a CSS variable in `roto images` means this technique. `roto img gen` makes the blurred copy from the generated background; align it the same way, computing each panel's `background-position` and `background-size` from the background's position and crop on screen.
+**Fix:** a blurred image held in a CSS variable in `roto assets` means this technique. Use that blurred file and align it the same way, computing each panel's `background-position` and `background-size` from the background's position and crop on screen.
 
 ### 16. A cycling screen measured once
 When a hero swaps demo screens every few seconds, one measurement only holds the screen showing at that moment. Mixed with measurements taken at other times, it produces false differences.

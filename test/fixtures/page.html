@@ -2,18 +2,24 @@
 <meta charset="utf-8">
 <title>Fixture</title>
 <style>
-  body { margin: 0; font-family: sans-serif; }
+  @font-face { font-family: 'Fixture Sans'; src: url('inter.woff2') format('woff2'); font-weight: 400; }
+  body { margin: 0; font-family: 'Fixture Sans', sans-serif; }
   section { width: 100%; min-height: 600px; position: relative; }
   #hero h1 { margin: 0; position: absolute; left: 120px; top: 200px; font-size: 56px; line-height: 60px; transition: transform 600ms ease-out; }
   #hero h1.pre { transform: translateY(150px); }
   .card { position: absolute; top: 80px; width: 540px; height: 360px; border-radius: 24px; background: rgb(240, 240, 240); transition: background-color 200ms; }
   .card:hover { background: rgb(20, 20, 20); }
   .wide .card { width: 600px; }
+  .nohover .card:hover { background: rgb(240, 240, 240); }
+  .still #hero h1 { transition: none; }
 </style>
+<div style="display:contents"><main>
 <section id="hero"><h1 class="pre">Make it move</h1></section>
 <section id="features"><div class="card" style="left:100px"></div><div class="card" style="left:800px"></div></section>
-<section id="footer"><img src="photo.svg" alt="" style="position:absolute;left:40px;top:40px;width:400px;height:200px;object-fit:cover"></section>
+</main></div>
+<section id="footer"><img src="photo.svg" srcset="photo.svg 800w,photo-large.svg 1600w" sizes="400px" alt="" style="position:absolute;left:40px;top:40px;width:400px;height:200px;object-fit:cover"></section>
 <script>
-  if (location.search.includes('wide')) document.body.classList.add('wide');
-  setTimeout(() => document.querySelector('#hero h1').classList.remove('pre'), location.search.includes('late') ? 700 : 300);
+  for (const flag of ['wide', 'nohover', 'still']) if (location.search.includes(flag)) document.body.classList.add(flag);
+  if (location.search.includes('still')) document.querySelector('#hero h1').classList.remove('pre');
+  else setTimeout(() => document.querySelector('#hero h1').classList.remove('pre'), location.search.includes('late') ? 700 : 300);
 </script>

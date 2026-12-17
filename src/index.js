@@ -8,5 +8,7 @@ module.exports = {
   ...require('./motion-trace.js'),
   ...require('./frame-strip.js'),
   ...require('./image-inventory.js'),
-  ...require('./img-gen.js'),
+  ...require('./assets.js'),
+  ...require('./showcase.js'),
+  ...require('./bench.js'),
 };

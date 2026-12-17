@@ -1,0 +1,15 @@
+{
+  "viewport": "desktop",
+  "tolerance": 4,
+  "sites": [
+    {
+      "name": "Kaviyan (Framer template)",
+      "original": "https://kaviyan.framer.website",
+      "rebuilds": {
+        "Rotoscoper, early stage": "https://kaviyan-creative-motion-studio.lovable.app"
+      },
+      "scroll": { "points": [0, 300, 600, 900, 1200, 1800, 2400, 3000] },
+      "trace": { "duration": 4000 }
+    }
+  ]
+}

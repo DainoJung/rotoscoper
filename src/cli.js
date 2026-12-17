@@ -6,11 +6,13 @@ const { measure, scrollThrough } = require('./section-geometry.js');
 const { compareDumps } = require('./compare.js');
 const { extract } = require('./motion-extract.js');
 const { scrollSequence } = require('./scroll-sequence.js');
-const { hoverProbe } = require('./hover-probe.js');
+const { hoverProbe, hoverEffects } = require('./hover-probe.js');
+const { visibleElements } = require('./element-match.js');
 const { traceMotion, compareTraces } = require('./motion-trace.js');
 const { captureFrames, writeStrip } = require('./frame-strip.js');
-const { imageInventory } = require('./image-inventory.js');
-const { plan, generate } = require('./img-gen.js');
+const { collectAssets, summary } = require('./assets.js');
+const { showcase, DEFAULT_STEPS } = require('./showcase.js');
+const { runBench, table } = require('./bench.js');
 
 const BROWSER = {
   viewport: { type: 'string', default: 'desktop', help: 'desktop (1440x900), tablet (810x1080), phone (390x844) or WIDTHxHEIGHT' },
@@ -52,6 +54,19 @@ function sideBySide(urls, results) {
 
 function need(positionals, count, usage) {
   if (positionals.length < count) throw new Error(`usage: roto ${usage}`);
+}
+
+async function recordTrace(url, { viewport, labels: named, durationMs }) {
+  const browser = await launch();
+  try {
+    const warm = await openPage(browser, url, { viewport, waitMs: 1000 });
+    const page = await warm.context().newPage();
+    await warm.close();
+    await page.goto(url, { waitUntil: 'commit', timeout: 60000 });
+    return await traceMotion(page, { labels: named, durationMs });
+  } finally {
+    await browser.close();
+  }
 }
 
 const COMMANDS = {
@@ -138,7 +153,7 @@ const COMMANDS = {
   },
   trace: {
     usage: 'trace <url> --label name=<css>... --out trace.json',
-    summary: 'Record every frame of chosen elements from the moment the page commits',
+    summary: 'Record every frame of chosen elements from the moment the page commits, on a second load so fonts and images are cached',
     options: {
       ...BROWSER, ...OUT,
       label: { type: 'string', multiple: true, help: 'name=<css selector>, repeat for each element' },
@@ -146,14 +161,8 @@ const COMMANDS = {
     },
     async run({ positionals, values }) {
       need(positionals, 1, this.usage);
-      const browser = await launch();
-      try {
-        const page = await openPage(browser, positionals[0], { viewport: values.viewport, waitMs: 0, waitUntil: 'commit' });
-        const trace = await traceMotion(page, { labels: labels(values.label), durationMs: +values.duration });
-        emit(JSON.stringify(trace), values.out);
-      } finally {
-        await browser.close();
-      }
+      const trace = await recordTrace(positionals[0], { viewport: values.viewport, labels: labels(values.label), durationMs: +values.duration });
+      emit(JSON.stringify(trace), values.out);
     },
   },
   'trace-diff': {
@@ -221,43 +230,73 @@ const COMMANDS = {
       process.stderr.write(`wrote ${values.out}\n`);
     },
   },
-  images: {
-    usage: 'images <url> [--section <css>]',
-    summary: 'List every image a section uses with its size, crop and role (JSON for img plan)',
-    options: { ...BROWSER, ...OUT, section: { type: 'string', default: 'body', help: 'CSS selector of the section' } },
+  showcase: {
+    usage: 'showcase <original> <rebuild>... --out showcase.mp4',
+    summary: 'Record the pages side by side (or in a grid) with the same load, scrolls and hovers, as an MP4 or GIF',
+    options: {
+      viewport: BROWSER.viewport,
+      out: { type: 'string', short: 'o', help: 'MP4 or GIF file to write' },
+      labels: { type: 'string', help: 'comma-separated name per pane (default Original, then each host)' },
+      steps: { type: 'string', default: DEFAULT_STEPS, help: '"wait <ms>", "scroll <px|end>", "hover <x>,<y>" separated by ";", done on every page at once' },
+      speed: { type: 'string', default: '700', help: 'scroll speed in px per second' },
+      grid: { type: 'string', help: 'COLUMNSxROWS, such as 2x2 (default: one row)' },
+      width: { type: 'string', default: '1920', help: 'output width in px' },
+    },
     async run({ positionals, values }) {
-      need(positionals, 1, this.usage);
-      const [inventory] = await withPages([positionals[0]], browserOptions(values), async (page) => {
-        await page.evaluate(scrollThrough, {});
-        return page.evaluate(imageInventory, { sectionSelector: values.section });
+      need(positionals, 2, this.usage);
+      if (!values.out) throw new Error(`usage: roto ${this.usage}`);
+      const { seconds, frames } = await showcase(positionals, {
+        out: values.out, viewport: values.viewport, steps: values.steps, speed: +values.speed, grid: values.grid, width: +values.width,
+        labels: values.labels ? values.labels.split(',').map((s) => s.trim()) : null,
       });
-      emit(JSON.stringify(inventory, null, 2), values.out);
+      process.stderr.write(`wrote ${values.out} (${seconds} s, ${frames.join(' / ')} frames captured)\n`);
     },
   },
-  img: {
-    usage: 'img plan <inventory.json> | img gen <manifest.json> | img derive <manifest.json>',
-    summary: 'Plan, generate and fit replacement images (needs ffmpeg and an image generator)',
+  bench: {
+    usage: 'bench <bench.json>',
+    summary: 'Score each rebuild against its original: layout, scroll, timing and hover match, one table',
     options: {
-      out: { type: 'string', short: 'o', default: 'manifest.json', help: 'plan: manifest file to write' },
-      dir: { type: 'string', default: 'public/img', help: 'plan: folder the images go to' },
-      only: { type: 'string', help: 'gen: comma-separated ids' },
-      force: { type: 'boolean', default: false, help: 'gen: remake images that exist' },
-      cmd: { type: 'string', help: 'gen: generator command template (default image-use, or $IMG_GEN_CMD)' },
+      ...OUT,
+      viewport: BROWSER.viewport,
+      settle: { type: 'string', default: '800', help: 'ms to let each section settle in view' },
+      json: { type: 'string', help: 'also write the raw results to this JSON file' },
     },
     async run({ positionals, values }) {
-      const [sub, file] = positionals;
-      if (!file || !['plan', 'gen', 'derive'].includes(sub)) throw new Error(`usage: roto ${this.usage}`);
-      if (sub === 'plan') {
-        const manifest = plan(JSON.parse(fs.readFileSync(file, 'utf8')), { dir: values.dir });
-        emit(JSON.stringify(manifest, null, 2), values.out);
-        manifest.images.forEach((e) => console.log(`  ${e.id}  ${e.size.join('×')}  ${e.roles.join('/')}${e.derive ? `  (derived from ${e.derive.from})` : ''}`));
-        return;
-      }
-      const { done, skipped } = generate(file, {
-        only: values.only ? values.only.split(',') : null, force: values.force, cmd: values.cmd || undefined, deriveOnly: sub === 'derive',
+      need(positionals, 1, this.usage);
+      const config = JSON.parse(fs.readFileSync(positionals[0], 'utf8'));
+      const viewport = config.viewport || values.viewport;
+      const opts = { viewport, waitMs: 1500 };
+      const results = await runBench(config, {
+        measureUrl: async (url) => (await withPages([url], opts, (page) => measure(page, { settleMs: +values.settle })))[0],
+        scrollUrl: async (url, s) => (await withPages([url], opts, (page) => scrollSequence(page, s)))[0],
+        elementsUrl: async (url, { waitMs, ...o }) => (await withPages([url], { viewport, waitMs }, (page) => page.evaluate(visibleElements, o)))[0],
+        traceUrl: (url, t) => recordTrace(url, { viewport, labels: t.labels, durationMs: t.duration }),
+        hoverUrl: async (url, point, region) => (await withPages([url], opts, (page) => hoverEffects(page, { scrollY: point.scroll || 0, x: point.at[0], y: point.at[1], region })))[0],
+        log: (line) => process.stderr.write(`${line}\n`),
       });
-      done.forEach((d) => console.log(`made     ${d}`));
-      skipped.forEach((s) => console.log(`skipped  ${s}`));
+      if (values.json) fs.writeFileSync(values.json, JSON.stringify(results, null, 2) + '\n');
+      emit(table(results), values.out);
+    },
+  },
+  assets: {
+    usage: 'assets <url> [--section <css>] [--dir public/assets] --out spec/assets.json',
+    summary: 'Download the images (largest size offered), fonts and videos, and map each to where the page uses it',
+    options: {
+      viewport: BROWSER.viewport,
+      out: { type: 'string', short: 'o', default: 'spec/assets.json', help: 'manifest file to write' },
+      dir: { type: 'string', default: 'public/assets', help: 'folder the files go to' },
+      section: { type: 'string', default: 'body', help: 'CSS selector of the section whose images to take' },
+    },
+    async run({ positionals, values }) {
+      need(positionals, 1, this.usage);
+      const browser = await launch();
+      try {
+        const manifest = await collectAssets(openPage, browser, positionals[0], { viewport: values.viewport, sectionSelector: values.section, dir: values.dir });
+        emit(JSON.stringify(manifest, null, 2), values.out);
+        console.log(summary(manifest));
+      } finally {
+        await browser.close();
+      }
     },
   },
 };

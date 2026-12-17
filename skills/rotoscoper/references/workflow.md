@@ -27,9 +27,9 @@
 - For scroll-driven scenes, `roto scroll` records positions at fixed scrollY values; elements keep the same `#index` at every point.
 - For main cards and buttons, `roto hover` records each value that changes on hover.
 
-### Images
+### Assets
 
-`roto images --section <css>` lists every raster image a section uses: hidden ones (another tab or screen) marked `visible: false`, CSS backgrounds, and images held in CSS custom properties, such as the pre-blurred copies some sites use to fake frosted glass.
+`roto assets <url>` downloads every image, font and video the page uses, including hidden images (another tab or screen), CSS backgrounds, and images held in CSS custom properties, such as the pre-blurred copies some sites use to fake frosted glass. See [assets.md](assets.md).
 
 ### Screenshots
 
@@ -39,11 +39,11 @@
 
 - First batch: shared layout (header, menu, buttons, footer, page transitions) and the hero.
 - Then 4–6 sections per batch.
-- Each batch gets its part of the motion values, its part of the geometry, its part of the image manifest and its screenshots, together.
+- Each batch gets its part of the motion values, its part of the geometry, its assets and its screenshots, together.
 
-## 3. Images
+## 3. Assets
 
-See [images.md](images.md). Generated images are fitted to the original's size and crop; blurred and mobile copies are made from them.
+See [assets.md](assets.md). Fonts first: every line break depends on them.
 
 ## 4. Build
 

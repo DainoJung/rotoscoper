@@ -27,7 +27,32 @@ test('options read lists, labels, viewports and URLs', () => {
   assert.ok(isUrl('https://a.dev') && isUrl(page) && !isUrl('spec/home.txt'));
 });
 
-test('a page is measured, diffed against a rebuild, hovered, scrolled and traced in a real browser', { timeout: 120000 }, () => {
+test('assets are downloaded at the largest size offered, with fonts, and mapped to their web paths', { timeout: 60000 }, async () => {
+  const http = require('http');
+  const server = http.createServer((req, res) => {
+    const file = path.join(__dirname, 'fixtures', decodeURIComponent(req.url.split('?')[0]));
+    const type = { '.html': 'text/html', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }[path.extname(file)];
+    if (!type || !fs.existsSync(file)) { res.writeHead(404).end(); return; }
+    res.writeHead(200, { 'Content-Type': type }).end(fs.readFileSync(file));
+  });
+  await new Promise((r) => server.listen(0, r));
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'roto-assets-'));
+  try {
+    const { execFile } = require('child_process');
+    const r = await new Promise((resolve) => execFile(process.execPath, [path.join(__dirname, '../bin/roto.js'), 'assets', `http://localhost:${server.address().port}/page.html`, '--section', '#footer'],
+      { cwd: work }, (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr })));
+    assert.strictEqual(r.status, 0, r.stderr);
+    const manifest = JSON.parse(fs.readFileSync(path.join(work, 'spec/assets.json'), 'utf8'));
+    assert.deepStrictEqual(manifest.images.map((im) => [im.href, im.natural, im.uses[0].rendered, im.uses[0].fit]), [['/assets/images/photo-large.svg', [1600, 800], [400, 200], 'cover']]);
+    assert.deepStrictEqual(manifest.fonts.map((f) => [f.href, f.family, f.weight]), [['/assets/fonts/inter.woff2', 'Fixture Sans', '400']]);
+    assert.ok(fs.statSync(path.join(work, 'public/assets/fonts/inter.woff2')).size > 1000);
+    assert.match(r.stdout, /images {2}1 .*\nfonts {3}1 .*Fixture Sans/);
+  } finally {
+    server.close();
+  }
+});
+
+test('a page is measured, diffed against a rebuild, hovered, scrolled, traced, recorded and benched in a real browser', { timeout: 240000 }, () => {
   const dump = roto('measure', page, '--wait', '0', '--settle', '700');
   assert.match(dump, /^viewport 1440x900/);
   assert.match(dump, /## hero — y0 h600\nH1 120,200,\d+x60 r0 fs56px lh60px/);
@@ -49,8 +74,6 @@ test('a page is measured, diffed against a rebuild, hovered, scrolled and traced
   assert.match(timing, /shift [34]\d\d ms/);
   assert.match(timing, /No differences above tolerance/);
 
-  const inventory = JSON.parse(roto('images', page, '--section', '#footer', '--wait', '0'));
-  assert.deepStrictEqual(inventory.images.map((im) => [im.file, im.uses[0].rendered, im.uses[0].role]), [['photo.svg', [400, 200], 'thumbnail']]);
 
   const shot = path.join(tmp, 'features.png');
   roto('capture', page, '--section', '#features', '--out', shot, '--wait', '0');
@@ -59,4 +82,18 @@ test('a page is measured, diffed against a rebuild, hovered, scrolled and traced
   roto('frames', page, `${page}?late`, '--clip', '100,150,600,200', '--count', '3', '--every', '50', '--out', path.join(tmp, 'frames'), '--wait', '0');
   assert.deepStrictEqual(fs.readdirSync(path.join(tmp, 'frames')).sort(),
     ['index.html', 'original-000.png', 'original-001.png', 'original-002.png', 'rebuild-000.png', 'rebuild-001.png', 'rebuild-002.png']);
+
+  const video = path.join(tmp, 'showcase.mp4');
+  roto('showcase', page, `${page}?late`, '--steps', 'wait 800; scroll 600; hover 300,300; wait 300', '--speed', '1200', '--grid', '1x2', '--width', '960', '--out', video);
+  const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', video], { encoding: 'utf8' });
+  assert.match(probe.stdout, /^960,1308$/m);
+
+  const config = path.join(tmp, 'bench.json');
+  fs.writeFileSync(config, JSON.stringify({ sites: [{
+    name: 'Fixture', original: page, rebuilds: { late: `${page}?late`, flat: `${page}?still&nohover` },
+    scroll: { points: [0, 600] }, trace: { duration: 1600 }, hover: [{ scroll: 600, at: [300, 300] }],
+  }] }));
+  const bench = roto('bench', config, '--settle', '300');
+  assert.match(bench, /\| Fixture \| late \| 3\/3 \| 100% \| 0 px \| 100% \| 100% \| 100% \|/);
+  assert.match(bench, /\| Fixture \| flat \| 3\/3 \| 100% \| 0 px \| 100% \| 0% \| 0% \|/);
 });

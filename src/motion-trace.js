@@ -1,6 +1,7 @@
 /**
  * motion-trace.js
- * Record how chosen elements move over time (position, size, opacity),
+ * Record how chosen elements move over time (position, size, and opacity as
+ * seen, that is with every ancestor's opacity multiplied in),
  * sampled every rendered frame on the page's own clock, with the exact time
  * of every class change, and compare two recordings after aligning them on
  * the moment their motion starts. Values between frames are interpolated.
@@ -10,7 +11,8 @@
  * open, a correct rebuild can look hundreds of ms early or late.
  *
  * Start recording as soon as the page commits, before its intro runs:
- * elements that are not in the DOM yet are looked up again every frame.
+ * every selector is looked up again each frame, so an element that is not in
+ * the DOM yet, or that a framework swaps while hydrating, is still followed.
  *
  * An anchor is either { label }: the last frame before that element moved or
  * changed opacity, the one to use for comparing motion; or
@@ -23,15 +25,19 @@ async function traceMotion(page, { labels, durationMs = 5000 }) {
   return page.evaluate(async ([labels, durationMs]) => {
     const rows = [], classes = [], els = {};
     const cls = (e) => (typeof e.className === 'string' ? e.className : '');
+    const opacity = (e) => {
+      let o = 1;
+      for (let p = e; p && p !== document.documentElement; p = p.parentElement) o *= +getComputedStyle(p).opacity;
+      return o;
+    };
     const mo = new MutationObserver((list) => {
       const t = performance.now();
       for (const m of list) for (const [n, e] of Object.entries(els)) if (m.target === e) classes.push({ t, label: n, c: cls(e) });
     });
     const resolve = () => {
       for (const [n, sel] of Object.entries(labels)) {
-        if (els[n]) continue;
         const e = document.querySelector(sel);
-        if (e) { els[n] = e; mo.observe(e, { attributes: true, attributeFilter: ['class'] }); }
+        if (e && e !== els[n]) { els[n] = e; mo.observe(e, { attributes: true, attributeFilter: ['class'] }); }
       }
     };
     const t0 = performance.now();
@@ -43,7 +49,7 @@ async function traceMotion(page, { labels, durationMs = 5000 }) {
           const e = els[n];
           if (!e) { row[n] = null; continue; }
           const r = e.getBoundingClientRect();
-          row[n] = { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), o: +(+getComputedStyle(e).opacity).toFixed(2), c: cls(e) };
+          row[n] = { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), o: +opacity(e).toFixed(2), c: cls(e) };
         }
         rows.push(row);
         if (now - t0 < durationMs) requestAnimationFrame(frame); else done();

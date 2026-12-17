@@ -15,6 +15,8 @@
  *      -> 0.1|DIV|none|0.9|rgb(20, 20, 20)|...
  * (path | tag | transform | opacity | background | color | shadow | filter)
  */
+const { iou } = require('./element-match.js');
+
 async function hoverProbe(page, { scrollY, x, y, settleMs = 1200, maxNodes = 80, minRadius = 16, minWidth = 150 }) {
   await page.evaluate((yy) => window.scrollTo(0, yy), scrollY);
   await page.mouse.move(5, 5);
@@ -61,4 +63,113 @@ async function hoverProbe(page, { scrollY, x, y, settleMs = 1200, maxNodes = 80,
     .join('\n');
 }
 
-module.exports = { hoverProbe };
+/**
+ * For scoring rather than reading: every element inside a region (the
+ * hovered card on the original, the same box on a rebuild) is snapshot
+ * before and after the hover, so two pages with different DOMs can be
+ * compared by where each change happens. Without a region, the card under
+ * the point is found as hoverProbe finds it.
+ *
+ * Returns { region, effects: [{ prop, rect, before, after }] }, prop being
+ * transform, opacity, background, color, shadow, filter, or presence for an
+ * element that appears or goes.
+ */
+async function hoverEffects(page, { scrollY, x, y, region = null, settleMs = 1200, minRadius = 16, minWidth = 150, maxNodes = 200 }) {
+  await page.evaluate((yy) => window.scrollTo(0, yy), scrollY);
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(settleMs);
+  const snap = (first) => page.evaluate(([first, region, x, y, minRadius, minWidth, maxNodes]) => {
+    if (!region) {
+      const el = document.elementFromPoint(x, y);
+      let card = el;
+      for (let p = el; p && p !== document.body; p = p.parentElement) {
+        const s = getComputedStyle(p);
+        if (parseFloat(s.borderRadius) >= minRadius && p.offsetWidth > minWidth) { card = p; break; }
+      }
+      const r = card.getBoundingClientRect();
+      region = { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+    }
+    if (first) document.querySelectorAll('[data-roto-hover]').forEach((e) => e.removeAttribute('data-roto-hover'));
+    const inside = (r) => {
+      const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+      return r.width >= 4 && r.height >= 4 && cx >= region.x && cx <= region.x + region.w && cy >= region.y && cy <= region.y + region.h
+        && r.width <= region.w * 1.1 && r.height <= region.h * 1.1;
+    };
+    const nodes = {};
+    let next = document.querySelectorAll('[data-roto-hover]').length;
+    for (const e of document.body.querySelectorAll('*')) {
+      const r = e.getBoundingClientRect();
+      const tagged = e.getAttribute('data-roto-hover');
+      if (!tagged && !inside(r)) continue;
+      if (!tagged && Object.keys(nodes).length >= maxNodes) continue;
+      const id = tagged || String(next++);
+      if (!tagged) e.setAttribute('data-roto-hover', id);
+      const s = getComputedStyle(e);
+      nodes[id] = {
+        rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
+        shown: s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0,
+        transform: s.transform, opacity: s.opacity, background: s.backgroundColor, color: s.color, shadow: s.boxShadow, filter: s.filter,
+      };
+    }
+    return { region, nodes };
+  }, [first, region, x, y, minRadius, minWidth, maxNodes]);
+
+  const before = await snap(true);
+  region = before.region;
+  await page.mouse.move(x, y, { steps: 4 });
+  await page.waitForTimeout(settleMs);
+  const after = await snap(false);
+  await page.mouse.move(5, 5);
+
+  const effects = [];
+  for (const [id, a] of Object.entries(after.nodes)) {
+    const b = before.nodes[id];
+    if (!b && !a.shown) continue;
+    if (!b || b.shown !== a.shown) {
+      effects.push({ prop: 'presence', rect: (b && b.shown ? b : a).rect, before: !!(b && b.shown), after: a.shown });
+      continue;
+    }
+    if (!a.shown) continue;
+    for (const prop of ['transform', 'opacity', 'background', 'color', 'shadow', 'filter']) {
+      if (a[prop] !== b[prop]) effects.push({ prop, rect: b.rect, before: b[prop], after: a[prop] });
+    }
+  }
+  return { region, effects };
+}
+
+function numbersIn(value) {
+  return (String(value).match(/-?[\d.]+(e-?\d+)?/g) || []).map(Number);
+}
+
+function matrix(value) {
+  if (!value || value === 'none') return [1, 0, 0, 1, 0, 0];
+  const n = numbersIn(value.slice(value.indexOf('(')));
+  return value.startsWith('matrix3d') ? [n[0], n[1], n[4], n[5], n[12], n[13]] : n.slice(0, 6);
+}
+
+function sameValue(prop, p, q, tol) {
+  if (prop === 'presence') return p === q;
+  if (prop === 'opacity') return Math.abs(+p - +q) <= 0.05;
+  if (prop === 'transform') {
+    const a = matrix(p), b = matrix(q);
+    return a.slice(0, 4).every((v, i) => Math.abs(v - b[i]) <= 0.02) && a.slice(4).every((v, i) => Math.abs(v - b[i + 4]) <= tol);
+  }
+  if (prop === 'background' || prop === 'color') {
+    const a = numbersIn(p), b = numbersIn(q);
+    const alpha = (c) => (c.length > 3 ? c[3] : 1);
+    return a.slice(0, 3).every((v, i) => Math.abs(v - (b[i] ?? -999)) <= 12) && Math.abs(alpha(a) - alpha(b)) <= 0.05;
+  }
+  return true;
+}
+
+function hoverScore(original, rebuild, tol = 4) {
+  const used = new Set();
+  let matched = 0;
+  for (const e of original) {
+    const k = rebuild.findIndex((f, i) => !used.has(i) && f.prop === e.prop && iou(e.rect, f.rect) >= 0.5 && sameValue(e.prop, e.after, f.after, tol));
+    if (k >= 0) { used.add(k); matched++; }
+  }
+  return { total: original.length, matched };
+}
+
+module.exports = { hoverProbe, hoverEffects, hoverScore, matrix };
