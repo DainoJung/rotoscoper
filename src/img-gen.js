@@ -12,10 +12,10 @@
  *           to the exact target size, then make the derived entries
  *   derive  only remake the derived entries (after replacing a base image by hand)
  *
- * Node 18+ and ffmpeg on PATH:
- *   node scripts/img-gen.js plan inventory.json --out spec/img/manifest.json --dir public/img
- *   node scripts/img-gen.js gen spec/img/manifest.json [--only hero-bg,card-1] [--force]
- *   node scripts/img-gen.js derive spec/img/manifest.json
+ * CLI (ffmpeg on PATH):
+ *   smr img plan spec/img/inventory.json --out spec/img/manifest.json --dir public/img
+ *   smr img gen spec/img/manifest.json [--only hero-bg,card-1] [--force]
+ *   smr img derive spec/img/manifest.json
  *
  * The generator is a command template; each {placeholder} fills one argument:
  *   default      image-use {prompt} -o {raw} --size {gensize} --quiet
@@ -96,6 +96,7 @@ function plan(inventory, { dir = 'public/img' } = {}) {
 function run(cmd, args) {
   const { spawnSync } = require('child_process');
   const r = spawnSync(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' });
+  if (r.error && r.error.code === 'ENOENT') throw new Error(`${cmd} is not on PATH${cmd === 'ffmpeg' ? ': install ffmpeg (https://ffmpeg.org/download.html)' : ''}`);
   if (r.error) throw new Error(`${cmd}: ${r.error.message}`);
   if (r.status !== 0) throw new Error(`${cmd} exited with ${r.status}`);
   return r.stdout;
@@ -150,38 +151,4 @@ function generate(manifestPath, { only = null, force = false, cmd = process.env.
   return { done, skipped };
 }
 
-function flag(args, name) {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : null;
-}
-
-if (typeof module !== 'undefined') {
-  module.exports = { slug, genSize, parsePosition, coverFilter, fillTemplate, targetSize, plan, generate };
-  if (require.main === module) {
-    const fs = require('fs');
-    const [command, file, ...rest] = process.argv.slice(2);
-    try {
-      if (command === 'plan' && file) {
-        const out = flag(rest, '--out') || 'manifest.json';
-        const manifest = plan(JSON.parse(fs.readFileSync(file, 'utf8')), { dir: flag(rest, '--dir') || 'public/img' });
-        fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
-        fs.writeFileSync(out, JSON.stringify(manifest, null, 2) + '\n');
-        console.log(`${manifest.images.length} images → ${out}`);
-        manifest.images.forEach((e) => console.log(`  ${e.id}  ${e.size.join('×')}  ${e.roles.join('/')}${e.derive ? `  (derived from ${e.derive.from})` : ''}`));
-      } else if ((command === 'gen' || command === 'derive') && file) {
-        const only = flag(rest, '--only');
-        const { done, skipped } = generate(file, { only: only ? only.split(',') : null, force: rest.includes('--force'), cmd: flag(rest, '--cmd') || undefined, deriveOnly: command === 'derive' });
-        done.forEach((d) => console.log(`made     ${d}`));
-        skipped.forEach((s) => console.log(`skipped  ${s}`));
-      } else {
-        console.error('usage: node scripts/img-gen.js plan <inventory.json> [--out manifest.json] [--dir public/img]\n' +
-          '       node scripts/img-gen.js gen <manifest.json> [--only id,id] [--force] [--cmd "<template>"]\n' +
-          '       node scripts/img-gen.js derive <manifest.json>');
-        process.exit(1);
-      }
-    } catch (e) {
-      console.error(e.message);
-      process.exit(1);
-    }
-  }
-}
+module.exports = { slug, genSize, parsePosition, coverFilter, fillTemplate, targetSize, plan, generate };

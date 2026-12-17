@@ -1,7 +1,7 @@
 /**
  * image-inventory.js
  * List every raster image a section uses, so each one can be replaced by a
- * generated image of the same size, crop and role (see scripts/img-gen.js).
+ * generated image of the same size, crop and role (see img-gen.js).
  *
  * Finds <img> (including lazy data-src and <picture> sources), video posters,
  * SVG <image>, CSS background images, and CSS custom properties that hold an
@@ -9,10 +9,8 @@
  * fake frosted glass). Hidden images (an inactive tab or screen) are listed
  * too, marked visible: false.
  *
- * Run in the page context (async):
- *   - Playwright / Aside REPL: await page.evaluate(imageInventory, { sectionSelector: '#hero' })
- *   - Browser console:         paste the function, then `await imageInventory({ sectionSelector: '#hero' })`
- * Save the result as inventory.json and run `node scripts/img-gen.js plan inventory.json`.
+ * Runs in the page: `page.evaluate(imageInventory, { sectionSelector: '#hero' })`.
+ * CLI: smr images <url> --section '#hero' --out spec/img/inventory.json
  */
 async function imageInventory(opts = {}) {
   const { sectionSelector = 'body', minSize = 16 } = opts;
@@ -125,4 +123,4 @@ async function imageInventory(opts = {}) {
   return { page: location.href, viewport: [innerWidth, innerHeight], devicePixelRatio, section: sectionSelector, images };
 }
 
-if (typeof module !== 'undefined') module.exports = { imageInventory };
+module.exports = { imageInventory };

@@ -14,11 +14,7 @@
  *   Webflow  interactions (IX2) event and action counts
  *   Any JS   Framer Motion springs, WAAPI .animate() calls, rAF/lerp/observer hints
  *
- * Node 18+, no dependencies:
- *   node scripts/motion-extract.js https://example.com/ > audit.md
- *   node scripts/motion-extract.js https://example.com/ --max-scripts 120
- *
- * Reading public code is not a licence to reuse it: docs/legal.md.
+ * CLI: smr extract https://example.com/ [--max-scripts 80] > spec/home-motion.md
  */
 const LIB_FILE = /(gsap|ScrollTrigger|SplitText|three|jquery|lenis|lottie|swiper|react-dom|framer-motion)[^/]*\.js(\?|$)/i;
 const THIRD_PARTY = /(googletagmanager|google-analytics|googleapis\.com\/ajax|facebook\.net|hotjar|intercom|segment\.com|posthog|sentry|clarity\.ms|hubspot|cookiebot|recaptcha)/i;
@@ -290,15 +286,4 @@ async function extract(url, { maxScripts = 80, maxBytes = 6e6 } = {}) {
   });
 }
 
-if (typeof module !== 'undefined') {
-  module.exports = { grabBalanced, detect, scriptTags, extractFramerAppear, extractFramerBundle, cssRules, extractCss, extractGsap, extractWebflowIx2, extractGenericJs, extract };
-  if (require.main === module) {
-    const args = process.argv.slice(2);
-    const url = args.find((a) => /^https?:\/\//.test(a));
-    const i = args.indexOf('--max-scripts');
-    if (!url) { console.error('usage: node scripts/motion-extract.js <url> [--max-scripts 80]'); process.exit(1); }
-    extract(url, { maxScripts: i >= 0 ? +args[i + 1] : 80 })
-      .then((md) => console.log(md))
-      .catch((e) => { console.error(e.message); process.exit(1); });
-  }
-}
+module.exports = { grabBalanced, detect, scriptTags, extractFramerAppear, extractFramerBundle, cssRules, extractCss, extractGsap, extractWebflowIx2, extractGenericJs, extract };

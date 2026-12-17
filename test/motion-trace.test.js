@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { anchorTime, sampleAt, compareTraces } = require('../scripts/motion-trace.js');
+const { anchorTime, sampleAt, compareTraces } = require('../src/motion-trace.js');
 
 const trace = (startAt, { lateBy = 0, cls = 'pre', step = 16 } = {}) => {
   const rows = Array.from({ length: Math.ceil(1800 / step) }, (_, i) => {

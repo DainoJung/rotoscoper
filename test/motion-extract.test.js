@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const m = require('../scripts/motion-extract.js');
+const m = require('../src/motion-extract.js');
 
 test('balanced braces skip brackets inside strings', () => {
   const s = 'x({a:"}",b:{c:1}}) rest';

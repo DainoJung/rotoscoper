@@ -8,8 +8,7 @@
  * matched by their path inside the card, so nodes that appear or vanish
  * on hover are reported as added/removed instead of shifting the rest.
  *
- * Playwright / Aside REPL example:
- *   console.log(await hoverProbe(page, { scrollY: 1200, x: 600, y: 300 }));
+ * CLI: smr hover <original> <rebuild> --scroll 1200 --at 600,300
  *
  * Output lines look like:
  *   0.1|DIV|none|0.25|rgb(20, 20, 20)|...
@@ -62,4 +61,4 @@ async function hoverProbe(page, { scrollY, x, y, settleMs = 1200, maxNodes = 80,
     .join('\n');
 }
 
-if (typeof module !== 'undefined') module.exports = { hoverProbe };
+module.exports = { hoverProbe };

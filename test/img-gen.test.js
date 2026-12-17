@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const g = require('../scripts/img-gen.js');
+const g = require('../src/img-gen.js');
 
 test('the generation size follows the target aspect', () => {
   assert.strictEqual(g.genSize([2400, 1350]), '1536x1024');
