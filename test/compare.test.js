@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { parseDump, compareDumps, parseArgs } = require('../scripts/compare.js');
+const { parseDump, compareDumps } = require('../src/compare.js');
 
 const dump = (sections) => ['viewport 1440x900, page height 3000', ...sections.flatMap(([name, y, h, blocks]) => [`\n## ${name} — y${y} h${h}`, ...blocks])].join('\n');
 
@@ -44,8 +44,4 @@ test('a card resized in place is paired with its original and shows the size cha
 test('a block with nothing near it is reported as missing, not paired far away', () => {
   const one = ['features', 900, 700, ['DIV 100,80,540x360 r24']];
   assert.match(compareDumps(dump([features]), dump([one])), /DIV 800,80 540×360 r24 \| missing \|/);
-});
-
-test('command line tolerances set the right fields', () => {
-  assert.deepStrictEqual(parseArgs(['a.txt', 'b.txt', '--tol', '2', '--font-tol', '1']).tol, { pos: 2, size: 2, font: 1 });
 });

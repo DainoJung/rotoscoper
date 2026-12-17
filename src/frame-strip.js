@@ -8,10 +8,8 @@
  * Judge at full resolution: a downscaled capture can hide a thin icon or a
  * 1px stroke and send you chasing a difference that is not there.
  *
- * Playwright / Aside REPL:
- *   const a = await captureFrames(page, { clip: { x: 600, y: 230, width: 240, height: 90 }, count: 24, everyMs: 80 });
- *   ...same on the rebuild...
- *   await writeStrip(fs, './frames', { original: a, rebuild: b });   // then open ./frames/index.html
+ * CLI: smr frames <original> <rebuild> --clip 600,230,240,90 --out spec/frames
+ *      then open spec/frames/index.html
  *
  * Screenshots are not instant, so each frame keeps the time it was
  * actually taken; compare frames by that time, not by index.
@@ -50,4 +48,4 @@ async function writeStrip(fs, dir, rows, ext = 'png') {
   await fs.writeFile(`${dir}/index.html`, stripHtml(rows, ext));
 }
 
-if (typeof module !== 'undefined') module.exports = { captureFrames, stripHtml, writeStrip };
+module.exports = { captureFrames, stripHtml, writeStrip };

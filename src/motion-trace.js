@@ -9,36 +9,38 @@
  * opens (fonts, a hero image decode, a heavier bundle). Compared from tab
  * open, a correct rebuild can look hundreds of ms early or late.
  *
- * Playwright / Aside REPL:
- *   const labels = { head: '#hero h1', panel: '#hero .app', nav: '.nav' };
- *   const a = await traceMotion(page, { labels, durationMs: 5000 });   // original
- *   const b = await traceMotion(page2, { labels: rebuildLabels, durationMs: 5000 });
- *
- * Node (or the same REPL):
- *   console.log(compareTraces(a, b, { anchor: { label: 'head' }, offsets: [0, 200, 400, 800, 1200] }));
+ * Start recording as soon as the page commits, before its intro runs:
+ * elements that are not in the DOM yet are looked up again every frame.
  *
  * An anchor is either { label }: the last frame before that element moved or
  * changed opacity, the one to use for comparing motion; or
  * { label, classGone: 'pre' }: the moment the script removed that class,
  * which checks the script's timing but sits up to one frame before the
- * motion it starts. Keep the tab visible while recording: hidden tabs stop
- * rendering frames.
+ * motion it starts. Hidden tabs stop rendering frames: record in a visible
+ * tab or a headless browser.
  */
 async function traceMotion(page, { labels, durationMs = 5000 }) {
   return page.evaluate(async ([labels, durationMs]) => {
-    const rows = [], classes = [];
-    const els = Object.fromEntries(Object.entries(labels).map(([n, sel]) => [n, document.querySelector(sel)]));
+    const rows = [], classes = [], els = {};
     const cls = (e) => (typeof e.className === 'string' ? e.className : '');
     const mo = new MutationObserver((list) => {
       const t = performance.now();
       for (const m of list) for (const [n, e] of Object.entries(els)) if (m.target === e) classes.push({ t, label: n, c: cls(e) });
     });
-    Object.values(els).filter(Boolean).forEach((e) => mo.observe(e, { attributes: true, attributeFilter: ['class'] }));
+    const resolve = () => {
+      for (const [n, sel] of Object.entries(labels)) {
+        if (els[n]) continue;
+        const e = document.querySelector(sel);
+        if (e) { els[n] = e; mo.observe(e, { attributes: true, attributeFilter: ['class'] }); }
+      }
+    };
     const t0 = performance.now();
     await new Promise((done) => {
       const frame = (now) => {
+        resolve();
         const row = { t: now };
-        for (const [n, e] of Object.entries(els)) {
+        for (const n of Object.keys(labels)) {
+          const e = els[n];
           if (!e) { row[n] = null; continue; }
           const r = e.getBoundingClientRect();
           row[n] = { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), o: +(+getComputedStyle(e).opacity).toFixed(2), c: cls(e) };
@@ -107,4 +109,4 @@ function compareTraces(a, b, { anchor, offsets, tolPx = 3, tolOpacity = 0.05 }) 
   return rows.length > 4 ? rows.join('\n') : `${rows[0]}\n\nNo differences above tolerance.`;
 }
 
-if (typeof module !== 'undefined') module.exports = { traceMotion, anchorTime, sampleAt, compareTraces };
+module.exports = { traceMotion, anchorTime, sampleAt, compareTraces };

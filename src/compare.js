@@ -9,8 +9,7 @@
  *   - blocks inside a section are paired by nearest position and size,
  *     whatever their tag (a Framer DIV may be an IMG in the rebuild).
  *
- * Node usage:
- *   node compare.js original.txt rebuild.txt [--tol 4] [--font-tol 0.5] [--radius-tol 1]
+ * CLI: smr compare <original> <rebuild> [--tol 4] [--font-tol 0.5] [--radius-tol 1]
  */
 const DEFAULT_TOL = { pos: 4, size: 4, radius: 1, font: 0.5, lineHeight: 1, letterSpacing: 0.2 };
 
@@ -148,25 +147,4 @@ function compareDumps(origText, rebuildText, tolerance = {}) {
   return rows.length > 2 ? rows.join('\n') : 'No differences above tolerance.';
 }
 
-function parseArgs(argv) {
-  const files = [], tol = {};
-  const flags = { '--tol': ['pos', 'size'], '--font-tol': ['font'], '--radius-tol': ['radius'] };
-  for (let i = 0; i < argv.length; i++) {
-    if (flags[argv[i]]) { for (const k of flags[argv[i]]) tol[k] = +argv[i + 1]; i++; }
-    else files.push(argv[i]);
-  }
-  return { files, tol };
-}
-
-if (typeof module !== 'undefined') {
-  module.exports = { parseDump, alignSections, pairBlocks, compareDumps, parseArgs, DEFAULT_TOL };
-  if (require.main === module) {
-    const fs = require('fs');
-    const { files, tol } = parseArgs(process.argv.slice(2));
-    if (files.length !== 2) {
-      console.error('usage: node compare.js original.txt rebuild.txt [--tol 4] [--font-tol 0.5] [--radius-tol 1]');
-      process.exit(1);
-    }
-    console.log(compareDumps(fs.readFileSync(files[0], 'utf8'), fs.readFileSync(files[1], 'utf8'), tol));
-  }
-}
+module.exports = { parseDump, alignSections, pairBlocks, compareDumps, DEFAULT_TOL };

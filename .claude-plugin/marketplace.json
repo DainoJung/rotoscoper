@@ -1,0 +1,19 @@
+{
+  "name": "site-motion-replicator",
+  "owner": {
+    "name": "DainoJung"
+  },
+  "metadata": {
+    "description": "Rebuild a website with its layout and motion matched by measurement",
+    "version": "0.3.0"
+  },
+  "plugins": [
+    {
+      "name": "site-motion-replicator",
+      "description": "Measure a site's layout, animation, hover and scroll motion, and diff a rebuild against it until they match",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/site-motion-replicator"]
+    }
+  ]
+}
