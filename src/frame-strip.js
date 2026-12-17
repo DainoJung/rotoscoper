@@ -8,7 +8,7 @@
  * Judge at full resolution: a downscaled capture can hide a thin icon or a
  * 1px stroke and send you chasing a difference that is not there.
  *
- * CLI: smr frames <original> <rebuild> --clip 600,230,240,90 --out spec/frames
+ * CLI: roto frames <original> <rebuild> --clip 600,230,240,90 --out spec/frames
  *      then open spec/frames/index.html
  *
  * Screenshots are not instant, so each frame keeps the time it was

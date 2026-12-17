@@ -10,7 +10,7 @@
  * too, marked visible: false.
  *
  * Runs in the page: `page.evaluate(imageInventory, { sectionSelector: '#hero' })`.
- * CLI: smr images <url> --section '#hero' --out spec/img/inventory.json
+ * CLI: roto images <url> --section '#hero' --out spec/img/inventory.json
  */
 async function imageInventory(opts = {}) {
   const { sectionSelector = 'body', minSize = 16 } = opts;

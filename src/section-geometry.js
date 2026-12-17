@@ -29,13 +29,13 @@ function findSections(opts = {}) {
       !wide.some((o) => o !== e && o.contains(e) &&
         o.parentElement && [...o.parentElement.children].filter(isWide).length >= 2));
   }
-  document.querySelectorAll('[data-smr-section]').forEach((e) => e.removeAttribute('data-smr-section'));
-  sections.forEach((s, i) => s.setAttribute('data-smr-section', String(i)));
+  document.querySelectorAll('[data-roto-section]').forEach((e) => e.removeAttribute('data-roto-section'));
+  sections.forEach((s, i) => s.setAttribute('data-roto-section', String(i)));
   return { count: sections.length, header: `viewport ${W}x${innerHeight}, page height ${document.documentElement.scrollHeight}` };
 }
 
 function measureSection({ index, maxBlocks = 45 }) {
-  const s = document.querySelector(`[data-smr-section="${index}"]`);
+  const s = document.querySelector(`[data-roto-section="${index}"]`);
   if (!s) return '';
   const W = innerWidth;
   const isBlock = (e, st) =>
@@ -81,7 +81,7 @@ async function measure(page, { sectionSelector = null, settleMs = 1000, maxBlock
   const out = [header];
   for (let index = 0; index < count; index++) {
     await page.evaluate((i) => {
-      const s = document.querySelector(`[data-smr-section="${i}"]`);
+      const s = document.querySelector(`[data-roto-section="${i}"]`);
       if (s) scrollTo(0, s.getBoundingClientRect().top + scrollY);
     }, index);
     await page.waitForTimeout(settleMs);

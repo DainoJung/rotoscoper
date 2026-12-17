@@ -8,7 +8,7 @@
  * pages whose CSP blocks it) and keep their index in document order, so
  * the same element has the same #index at every scroll point.
  *
- * CLI: smr scroll <original> <rebuild> --points 0,450,900,1350,1800 --selector '#hero img, #hero h1'
+ * CLI: roto scroll <original> <rebuild> --points 0,450,900,1350,1800 --selector '#hero img, #hero h1'
  */
 async function scrollSequence(page, { points, selector, minWidth = 40, minOpacity = 0.3, settleMs = 1300, limit = 8 }) {
   const rows = [];

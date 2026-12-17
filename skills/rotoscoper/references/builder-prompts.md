@@ -4,7 +4,7 @@ For when an AI builder (Lovable, Bolt, v0) builds the batches and you measure an
 
 ## Build one batch
 
-Attach `<batch>-motion.md` (from `smr extract` or an editor audit), `<batch>-geometry.txt` (from `smr measure`), `img/manifest.json` (generated images) and 1–3 screenshots of the batch.
+Attach `<batch>-motion.md` (from `roto extract` or an editor audit), `<batch>-geometry.txt` (from `roto measure`), `img/manifest.json` (generated images) and 1–3 screenshots of the batch.
 
 ```
 Attached <batch>-motion.md is the exact animation/interaction audit for <SECTIONS>, and
@@ -29,13 +29,13 @@ and main block, and list what you could not reproduce.
 ```
 
 **Tips**
-- When the motion comes from `smr extract`, add one line on the order and timing set by script (the `setTimeout` that removes a class, for one): the extract has values but often no order.
+- When the motion comes from `roto extract`, add one line on the order and timing set by script (the `setTimeout` that removes a class, for one): the extract has values but often no order.
 - One line of structure per section ("2×2 grid", "the second card is open by default") cuts errors sharply.
 - With a new brand's copy, warn that line breaks may change with text length.
 
 ## Fix from a diff
 
-Paste the tables from `smr compare`, `smr scroll`, `smr hover` and `smr trace-diff` as they are.
+Paste the tables from `roto compare`, `roto scroll`, `roto hover` and `roto trace-diff` as they are.
 
 ```
 I compared the live original and your preview at 1440×900 with the same scroll positions.

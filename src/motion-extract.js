@@ -14,7 +14,7 @@
  *   Webflow  interactions (IX2) event and action counts
  *   Any JS   Framer Motion springs, WAAPI .animate() calls, rAF/lerp/observer hints
  *
- * CLI: smr extract https://example.com/ [--max-scripts 80] > spec/home-motion.md
+ * CLI: roto extract https://example.com/ [--max-scripts 80] > spec/home-motion.md
  */
 const LIB_FILE = /(gsap|ScrollTrigger|SplitText|three|jquery|lenis|lottie|swiper|react-dom|framer-motion)[^/]*\.js(\?|$)/i;
 const THIRD_PARTY = /(googletagmanager|google-analytics|googleapis\.com\/ajax|facebook\.net|hotjar|intercom|segment\.com|posthog|sentry|clarity\.ms|hubspot|cookiebot|recaptcha)/i;

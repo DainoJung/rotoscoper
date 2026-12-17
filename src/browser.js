@@ -1,7 +1,7 @@
 /**
  * browser.js
  * One headless Chromium per command, opened at a named or WxH viewport.
- * Chromium is downloaded on first use, so `npx site-motion-replicator` works
+ * Chromium is downloaded on first use, so `npx rotoscoper` works
  * without a separate `playwright install`.
  */
 const path = require('path');

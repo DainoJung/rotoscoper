@@ -9,9 +9,9 @@ const { numbers, labels, isUrl } = require('../src/cli.js');
 const { parseViewport } = require('../src/browser.js');
 
 const page = pathToFileURL(path.join(__dirname, 'fixtures/page.html')).href;
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'smr-'));
-const smr = (...args) => {
-  const r = spawnSync(process.execPath, [path.join(__dirname, '../bin/smr.js'), ...args], { encoding: 'utf8' });
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'roto-'));
+const roto = (...args) => {
+  const r = spawnSync(process.execPath, [path.join(__dirname, '../bin/roto.js'), ...args], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
   return r.stdout;
 };
@@ -28,35 +28,35 @@ test('options read lists, labels, viewports and URLs', () => {
 });
 
 test('a page is measured, diffed against a rebuild, hovered, scrolled and traced in a real browser', { timeout: 120000 }, () => {
-  const dump = smr('measure', page, '--wait', '0', '--settle', '700');
+  const dump = roto('measure', page, '--wait', '0', '--settle', '700');
   assert.match(dump, /^viewport 1440x900/);
   assert.match(dump, /## hero — y0 h600\nH1 120,200,\d+x60 r0 fs56px lh60px/);
   assert.match(dump, /## features — y600 h600\nDIV 100,80,540x360 r24\nDIV 800,80,540x360 r24/);
 
   fs.writeFileSync(path.join(tmp, 'original.txt'), dump);
-  const diff = smr('compare', path.join(tmp, 'original.txt'), `${page}?wide`, '--wait', '0', '--settle', '700');
+  const diff = roto('compare', path.join(tmp, 'original.txt'), `${page}?wide`, '--wait', '0', '--settle', '700');
   assert.match(diff, /\| features \| DIV#1 \(w\) \| DIV 100,80 540×360 r24 \| DIV 100,80 600×360 r24 \|/);
 
-  const hover = smr('hover', page, '--at', '300,300', '--scroll', '600', '--settle', '400', '--wait', '0');
+  const hover = roto('hover', page, '--at', '300,300', '--scroll', '600', '--settle', '400', '--wait', '0');
   assert.match(hover, /rgb\(240, 240, 240\)[^\n]*\n\s+-> [^\n]*rgb\(20, 20, 20\)/);
 
-  const scroll = smr('scroll', page, '--selector', '.card', '--points', '0,600', '--settle', '200', '--wait', '0');
+  const scroll = roto('scroll', page, '--selector', '.card', '--points', '0,600', '--settle', '200', '--wait', '0');
   assert.match(scroll, /^0: #0 100,680,540 #1 800,680,540\n600: #0 100,80,540 #1 800,80,540$/m);
 
-  smr('trace', page, '--label', 'head=#hero h1', '--duration', '1500', '--out', path.join(tmp, 'a.json'));
-  smr('trace', `${page}?late`, '--label', 'head=#hero h1', '--duration', '1800', '--out', path.join(tmp, 'b.json'));
-  const timing = smr('trace-diff', path.join(tmp, 'a.json'), path.join(tmp, 'b.json'), '--anchor', 'head', '--offsets', '0,200,400');
+  roto('trace', page, '--label', 'head=#hero h1', '--duration', '1500', '--out', path.join(tmp, 'a.json'));
+  roto('trace', `${page}?late`, '--label', 'head=#hero h1', '--duration', '1800', '--out', path.join(tmp, 'b.json'));
+  const timing = roto('trace-diff', path.join(tmp, 'a.json'), path.join(tmp, 'b.json'), '--anchor', 'head', '--offsets', '0,200,400');
   assert.match(timing, /shift [34]\d\d ms/);
   assert.match(timing, /No differences above tolerance/);
 
-  const inventory = JSON.parse(smr('images', page, '--section', '#footer', '--wait', '0'));
+  const inventory = JSON.parse(roto('images', page, '--section', '#footer', '--wait', '0'));
   assert.deepStrictEqual(inventory.images.map((im) => [im.file, im.uses[0].rendered, im.uses[0].role]), [['photo.svg', [400, 200], 'thumbnail']]);
 
   const shot = path.join(tmp, 'features.png');
-  smr('capture', page, '--section', '#features', '--out', shot, '--wait', '0');
+  roto('capture', page, '--section', '#features', '--out', shot, '--wait', '0');
   assert.deepStrictEqual([fs.readFileSync(shot).readUInt32BE(16), fs.readFileSync(shot).readUInt32BE(20)], [1440, 600]);
 
-  smr('frames', page, `${page}?late`, '--clip', '100,150,600,200', '--count', '3', '--every', '50', '--out', path.join(tmp, 'frames'), '--wait', '0');
+  roto('frames', page, `${page}?late`, '--clip', '100,150,600,200', '--count', '3', '--every', '50', '--out', path.join(tmp, 'frames'), '--wait', '0');
   assert.deepStrictEqual(fs.readdirSync(path.join(tmp, 'frames')).sort(),
     ['index.html', 'original-000.png', 'original-001.png', 'original-002.png', 'rebuild-000.png', 'rebuild-001.png', 'rebuild-002.png']);
 });

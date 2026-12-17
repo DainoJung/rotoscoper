@@ -4,16 +4,16 @@
 
 ## Steps
 
-1. **List:** `smr images <url> --section '#hero' --out spec/img/inventory.json`. Hidden images (another tab or screen) come out with `visible: false`.
-2. **Plan:** `smr img plan spec/img/inventory.json --out spec/img/manifest.json --dir public/img`
+1. **List:** `roto images <url> --section '#hero' --out spec/img/inventory.json`. Hidden images (another tab or screen) come out with `visible: false`.
+2. **Plan:** `roto img plan spec/img/inventory.json --out spec/img/manifest.json --dir public/img`
    - Each image gets an entry with its size, crop position and role.
    - Blurred copies (`*-blur`) and mobile copies (`*-m`) become `derive` entries: made from the generated base with ffmpeg, never generated on their own. Tune the blur (`derive.blur`) by comparing with the original side by side.
 3. **Prompts:** fill each `prompt` in the manifest as below.
-4. **Generate:** `smr img gen spec/img/manifest.json`
+4. **Generate:** `roto img gen spec/img/manifest.json`
    - The default generator is [image-use](https://github.com/leeguooooo/image-use). Use any other with `IMG_GEN_CMD` or `--cmd`; `{prompt} {raw} {gensize} {width} {height} {id}` each fill one argument:
      ```bash
      IMG_GEN_CMD="python3.12 /path/to/image-use {prompt} -o {raw} --size {gensize} --quiet --backend codex" \
-       npx -y site-motion-replicator img gen spec/img/manifest.json --only hero-bg
+       npx -y rotoscoper img gen spec/img/manifest.json --only hero-bg
      ```
    - Each image is cropped to its target size around the original's position, then the `derive` entries are made.
    - Generators output about 1536px. Larger backgrounds are scaled up and turn slightly soft, which is fine for a background or a blurred copy.

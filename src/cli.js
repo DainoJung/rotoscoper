@@ -51,7 +51,7 @@ function sideBySide(urls, results) {
 }
 
 function need(positionals, count, usage) {
-  if (positionals.length < count) throw new Error(`usage: smr ${usage}`);
+  if (positionals.length < count) throw new Error(`usage: roto ${usage}`);
 }
 
 const COMMANDS = {
@@ -113,7 +113,7 @@ const COMMANDS = {
     },
     async run({ positionals, values }) {
       need(positionals, 1, this.usage);
-      if (!values.selector || !values.points) throw new Error(`usage: smr ${this.usage}`);
+      if (!values.selector || !values.points) throw new Error(`usage: roto ${this.usage}`);
       const opts = { selector: values.selector, points: numbers(values.points, 'points'), settleMs: +values.settle, limit: +values.limit };
       emit(sideBySide(positionals, await withPages(positionals, browserOptions(values), (page) => scrollSequence(page, opts))), values.out);
     },
@@ -129,7 +129,7 @@ const COMMANDS = {
     },
     async run({ positionals, values }) {
       need(positionals, 1, this.usage);
-      if (!values.at) throw new Error(`usage: smr ${this.usage}`);
+      if (!values.at) throw new Error(`usage: roto ${this.usage}`);
       const [x, y] = numbers(values.at, 'at');
       const opts = { scrollY: +values.scroll, x, y, settleMs: +values.settle };
       const results = await withPages(positionals, browserOptions(values), async (page) => (await hoverProbe(page, opts)) || 'no change on hover');
@@ -168,7 +168,7 @@ const COMMANDS = {
     },
     async run({ positionals, values }) {
       need(positionals, 2, this.usage);
-      if (!values.anchor) throw new Error(`usage: smr ${this.usage}`);
+      if (!values.anchor) throw new Error(`usage: roto ${this.usage}`);
       const [a, b] = positionals.slice(0, 2).map((f) => JSON.parse(fs.readFileSync(f, 'utf8')));
       const anchor = values['class-gone'] ? { label: values.anchor, classGone: values['class-gone'] } : { label: values.anchor };
       emit(compareTraces(a, b, { anchor, offsets: numbers(values.offsets, 'offsets'), tolPx: +values.tol }), values.out);
@@ -187,7 +187,7 @@ const COMMANDS = {
     },
     async run({ positionals, values }) {
       need(positionals, 2, this.usage);
-      if (!values.clip || !values.out) throw new Error(`usage: smr ${this.usage}`);
+      if (!values.clip || !values.out) throw new Error(`usage: roto ${this.usage}`);
       const [x, y, width, height] = numbers(values.clip, 'clip');
       const [original, rebuild] = await withPages(positionals.slice(0, 2), browserOptions(values), async (page) => {
         await page.evaluate((yy) => scrollTo(0, yy), +values.scroll);
@@ -209,7 +209,7 @@ const COMMANDS = {
     },
     async run({ positionals, values }) {
       need(positionals, 1, this.usage);
-      if (!values.out) throw new Error(`usage: smr ${this.usage}`);
+      if (!values.out) throw new Error(`usage: roto ${this.usage}`);
       fs.mkdirSync(path.dirname(path.resolve(values.out)), { recursive: true });
       await withPages([positionals[0]], browserOptions(values), async (page) => {
         if (values.full || values.section) await page.evaluate(scrollThrough, {});
@@ -246,7 +246,7 @@ const COMMANDS = {
     },
     async run({ positionals, values }) {
       const [sub, file] = positionals;
-      if (!file || !['plan', 'gen', 'derive'].includes(sub)) throw new Error(`usage: smr ${this.usage}`);
+      if (!file || !['plan', 'gen', 'derive'].includes(sub)) throw new Error(`usage: roto ${this.usage}`);
       if (sub === 'plan') {
         const manifest = plan(JSON.parse(fs.readFileSync(file, 'utf8')), { dir: values.dir });
         emit(JSON.stringify(manifest, null, 2), values.out);
@@ -272,13 +272,13 @@ function optionHelp(options) {
 function help() {
   const width = Math.max(...Object.keys(COMMANDS).map((k) => k.length)) + 2;
   return [
-    'smr: measure a website and diff a rebuild against it',
+    'roto: measure a website and diff a rebuild against it',
     '',
-    'usage: smr <command> [options]       (npx -y site-motion-replicator <command>)',
+    'usage: roto <command> [options]       (npx -y rotoscoper <command>)',
     '',
     ...Object.entries(COMMANDS).map(([name, c]) => `  ${name.padEnd(width)}${c.summary}`),
     '',
-    'Run `smr <command> --help` for its options.',
+    'Run `roto <command> --help` for its options.',
   ].join('\n');
 }
 
@@ -289,7 +289,7 @@ async function main(argv) {
   const command = COMMANDS[name];
   if (!command) throw new Error(`unknown command "${name}"\n\n${help()}`);
   if (rest.includes('--help') || rest.includes('-h')) {
-    return console.log(`usage: smr ${command.usage}\n\n${command.summary}\n\n${optionHelp(command.options)}`);
+    return console.log(`usage: roto ${command.usage}\n\n${command.summary}\n\n${optionHelp(command.options)}`);
   }
   const options = Object.fromEntries(Object.entries(command.options).map(([k, { help: _h, ...o }]) => [k, o]));
   const { positionals, values } = parseArgs({ args: rest, options, allowPositionals: true });

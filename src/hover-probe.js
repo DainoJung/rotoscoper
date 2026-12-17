@@ -8,7 +8,7 @@
  * matched by their path inside the card, so nodes that appear or vanish
  * on hover are reported as added/removed instead of shifting the rest.
  *
- * CLI: smr hover <original> <rebuild> --scroll 1200 --at 600,300
+ * CLI: roto hover <original> <rebuild> --scroll 1200 --at 600,300
  *
  * Output lines look like:
  *   0.1|DIV|none|0.25|rgb(20, 20, 20)|...

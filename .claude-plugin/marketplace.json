@@ -1,5 +1,5 @@
 {
-  "name": "site-motion-replicator",
+  "name": "rotoscoper",
   "owner": {
     "name": "DainoJung"
   },
@@ -9,11 +9,11 @@
   },
   "plugins": [
     {
-      "name": "site-motion-replicator",
+      "name": "rotoscoper",
       "description": "Measure a site's layout, animation, hover and scroll motion, and diff a rebuild against it until they match",
       "source": "./",
       "strict": false,
-      "skills": ["./skills/site-motion-replicator"]
+      "skills": ["./skills/rotoscoper"]
     }
   ]
 }

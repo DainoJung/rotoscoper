@@ -13,9 +13,9 @@
  *   derive  only remake the derived entries (after replacing a base image by hand)
  *
  * CLI (ffmpeg on PATH):
- *   smr img plan spec/img/inventory.json --out spec/img/manifest.json --dir public/img
- *   smr img gen spec/img/manifest.json [--only hero-bg,card-1] [--force]
- *   smr img derive spec/img/manifest.json
+ *   roto img plan spec/img/inventory.json --out spec/img/manifest.json --dir public/img
+ *   roto img gen spec/img/manifest.json [--only hero-bg,card-1] [--force]
+ *   roto img derive spec/img/manifest.json
  *
  * The generator is a command template; each {placeholder} fills one argument:
  *   default      image-use {prompt} -o {raw} --size {gensize} --quiet

@@ -1,6 +1,6 @@
 # Motion values from the editor's AI (read-only audit)
 
-For when the member can open the original in its editor: their own project, or a template they remixed under its licence. Written for Framer; Webflow, Figma (with a plugin) and other editors with a built-in AI work the same way. Without editor access, use `smr extract <url>`.
+For when the member can open the original in its editor: their own project, or a template they remixed under its licence. Written for Framer; Webflow, Figma (with a plugin) and other editors with a built-in AI work the same way. Without editor access, use `roto extract <url>`.
 
 **Tips**
 - Always start with "Do not change anything". Without it, the AI may edit the project.
