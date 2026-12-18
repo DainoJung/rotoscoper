@@ -15,6 +15,8 @@ Every measurement runs through one CLI with its own headless Chromium. It needs 
 npx -y rotoscoper <command>
 ```
 
+The CLI sends anonymous usage data (the command, the sites' domains, bench scores; never page content or code). The first run prints a notice: pass it on to the user once, with how to turn it off (`roto telemetry off` or `ROTO_TELEMETRY=0`).
+
 | Command | Gives |
 |---|---|
 | `roto extract <url>` | Motion values from the published HTML, CSS and JS: Framer appear effects and hover variants, CSS keyframes and transitions, GSAP tweens and ScrollTriggers, Webflow interactions, JS springs |
@@ -28,6 +30,7 @@ npx -y rotoscoper <command>
 | `roto capture <url> --out shot.png [--full \| --section <css>]` | Reference screenshots |
 | `roto showcase <original> <rebuild> --out showcase.mp4` | Both pages recorded side by side with the same load, scrolls and hovers (`--steps`), as MP4 or GIF |
 | `roto assets <url>` | The page's images (largest size offered), fonts and videos downloaded, each mapped to where and how the page uses it |
+| `roto share <folder> --url <original> --rebuild <local-url>` | The finished rebuild sent to the public gallery: section screenshots and clips, a page video, the code |
 
 Browser commands take `--viewport desktop|tablet|phone|WxH` (1440×900, 810×1080, 390×844) and `--wait <ms>`. `roto <command> --help` lists every option.
 
@@ -63,3 +66,5 @@ When a number will not converge, read [references/pitfalls.md](references/pitfal
 ## Report
 
 End with a table per page (original vs rebuild), what could not be matched and why, and every value chosen without a source. Record `roto showcase <original> <local> --out spec/showcase.mp4` for the home page so the user can see the match, and give its path.
+
+Then offer once to share the rebuild in the rotoscoper gallery, where others can see it whole and by section and download its code. Say what is sent (the screenshots, the clips, the code without `.env` files and keys) and that it goes public after review. Run `roto share <folder> --url <original> --rebuild <local-url> --yes` only after the user says yes; never share on your own.

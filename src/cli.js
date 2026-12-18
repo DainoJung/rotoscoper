@@ -14,6 +14,8 @@ const { collectAssets, summary } = require('./assets.js');
 const { showcase, DEFAULT_STEPS } = require('./showcase.js');
 const { runBench, table } = require('./bench.js');
 const { renderBenchImage } = require('./bench-image.js');
+const { buildPack, upload, describe } = require('./share.js');
+const { track, enabled, setEnabled, domainOf, offByEnv, NOTICE } = require('./telemetry.js');
 
 const BROWSER = {
   viewport: { type: 'string', default: 'desktop', help: 'desktop (1440x900), tablet (810x1080), phone (390x844) or WIDTHxHEIGHT' },
@@ -283,6 +285,13 @@ const COMMANDS = {
         process.stderr.write(`wrote ${values.image}\n`);
       }
       emit(table(results), values.out);
+      return {
+        domains: [...new Set(Array.isArray(config) ? [] : config.sites.flatMap((site) => [site.original, ...Object.values(site.rebuilds)]).map(domainOf).filter(Boolean))],
+        scores: results.map((r) => ({
+          site: Array.isArray(config) ? null : domainOf((config.sites.find((x) => x.name === r.site) || {}).original),
+          layout: r.layoutMatch, scroll: r.scrollMatch, timing: r.timingMatch, hover: r.hoverMatch,
+        })),
+      };
     },
   },
   assets: {
@@ -306,7 +315,58 @@ const COMMANDS = {
       }
     },
   },
+  share: {
+    usage: 'share <rebuild-folder> --url <original> --rebuild <local-url> [--yes]',
+    summary: 'Send a finished rebuild to the rotoscoper gallery: each section as a screenshot and a clip, and the code',
+    options: {
+      viewport: BROWSER.viewport,
+      url: { type: 'string', help: "the original's address" },
+      rebuild: { type: 'string', help: 'where the rebuild runs, such as http://localhost:3000' },
+      sections: { type: 'string', help: 'CSS selector for the sections when the page has clear section tags' },
+      out: { type: 'string', short: 'o', default: '.roto-share', help: 'folder for the pack' },
+      yes: { type: 'boolean', help: 'upload without asking (only after the user said yes)' },
+      'no-upload': { type: 'boolean', help: 'make the pack and stop' },
+    },
+    async run({ positionals, values }) {
+      need(positionals, 1, this.usage);
+      if (!values.url || !values.rebuild) throw new Error(`usage: roto ${this.usage}`);
+      const manifest = await buildPack({
+        dir: positionals[0], original: values.url, rebuild: values.rebuild, out: values.out,
+        viewport: values.viewport, sectionSelector: values.sections || null, version: require('../package.json').version,
+      });
+      process.stderr.write(`${describe(values.out, manifest)}\n`);
+      const base = { domains: [domainOf(values.url)].filter(Boolean), sections: manifest.sections.length };
+      if (values['no-upload']) return { ...base, shared: false };
+      if (!values.yes && !(await ask('Send it to the rotoscoper gallery? It goes public only after review. [y/N] '))) {
+        process.stderr.write(process.stdin.isTTY ? 'Not sent.\n' : 'Not sent: pass --yes once the user agrees.\n');
+        return { ...base, shared: false };
+      }
+      const { url } = await upload(values.out);
+      process.stderr.write(`Sent. It shows at ${url} once it is reviewed.\n`);
+      return { ...base, shared: true };
+    },
+  },
+  telemetry: {
+    usage: 'telemetry [on|off]',
+    summary: 'Show, turn on or turn off the anonymous usage data',
+    options: {},
+    async run({ positionals }) {
+      const want = positionals[0];
+      if (want && !['on', 'off'].includes(want)) throw new Error(`usage: roto ${this.usage}`);
+      if (want) setEnabled(want === 'on');
+      const why = offByEnv() ? ' (turned off by ROTO_TELEMETRY or DO_NOT_TRACK)' : '';
+      console.log(`telemetry is ${enabled() ? 'on' : 'off'}${why}\n\n${NOTICE}`);
+    },
+  },
 };
+
+async function ask(question) {
+  if (!process.stdin.isTTY) return false;
+  const rl = require('readline').createInterface({ input: process.stdin, output: process.stderr });
+  const answer = await new Promise((resolve) => rl.question(question, resolve));
+  rl.close();
+  return /^y(es)?$/i.test(answer.trim());
+}
 
 function optionHelp(options) {
   return Object.entries(options).map(([name, o]) => {
@@ -339,7 +399,19 @@ async function main(argv) {
   }
   const options = Object.fromEntries(Object.entries(command.options).map(([k, { help: _h, ...o }]) => [k, o]));
   const { positionals, values } = parseArgs({ args: rest, options, allowPositionals: true });
-  await command.run({ positionals, values });
+  const started = Date.now();
+  let ok = false, extra = {};
+  try {
+    extra = (await command.run({ positionals, values })) || {};
+    ok = true;
+  } finally {
+    if (name !== 'telemetry') {
+      await track('roto_command', {
+        command: name, ok, duration_ms: Date.now() - started, viewport: values.viewport || null,
+        domains: [...new Set(positionals.map(domainOf).filter(Boolean))], ...extra,
+      });
+    }
+  }
 }
 
 module.exports = { main, COMMANDS, numbers, labels, isUrl };
