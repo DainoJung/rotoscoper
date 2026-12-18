@@ -317,7 +317,7 @@ const COMMANDS = {
   },
   share: {
     usage: 'share <rebuild-folder> --url <original> --rebuild <local-url> [--yes]',
-    summary: 'Send a finished rebuild to the rotoscoper gallery: each section as a screenshot and a clip, and the code',
+    summary: 'Send a finished rebuild to the rotoscoper gallery: a copy of the running page to view live, each section's screenshot, and the code',
     options: {
       viewport: BROWSER.viewport,
       url: { type: 'string', help: "the original's address" },

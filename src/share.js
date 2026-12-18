@@ -1,16 +1,15 @@
 const fs = require('fs');
-const os = require('os');
+const crypto = require('crypto');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { launch, parseViewport } = require('./browser.js');
 const { findSections, scrollThrough } = require('./section-geometry.js');
-const { record, ffmpeg, framesAt, concatList, scrollSteps } = require('./showcase.js');
 
 const GALLERY = 'https://rotoscoper-gallery.dainjung.workers.dev';
 const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.nuxt', '.output', '.svelte-kit', '.vercel', '.netlify', '.turbo', '.cache', '.parcel-cache', 'dist', 'build', 'out', 'coverage', '.roto-share', '.claude', '.idea', '.vscode']);
 const SECRET = [/^\.env(\..*)?$/, /\.(pem|key|p12|pfx|keystore|jks)$/i, /^id_(rsa|ed25519|ecdsa|dsa)/, /^\.npmrc$/, /^\.netrc$/, /^\.pypirc$/, /credentials.*\.json$/i, /secrets?\.(json|ya?ml|toml)$/i, /service-account.*\.json$/i, /^\.dev\.vars$/, /\.sqlite3?$/, /\.db$/, /^\.DS_Store$/];
 const KEEP = [/^\.env\.example$/, /^\.env\.sample$/];
-const LIMITS = { code: 60 * 2 ** 20, sections: 30 };
+const LIMITS = { code: 60 * 2 ** 20, sections: 30, source: 300 * 1024, sources: 8 * 2 ** 20, siteFiles: 3000, siteFile: 25 * 2 ** 20 };
 
 const isSecret = (name) => !KEEP.some((r) => r.test(name)) && SECRET.some((r) => r.test(name));
 const skipped = (rel) => rel.split('/').some((part, i, all) => (i < all.length - 1 ? SKIP_DIRS.has(part) : isSecret(part)));
@@ -53,9 +52,20 @@ function packCode(dir, files, out) {
 
 const mb = (n) => `${(n / 2 ** 20).toFixed(1)} MB`;
 
-function hasFfmpeg() {
-  const r = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' });
-  return !r.error && r.status === 0;
+const isText = (buf) => !buf.subarray(0, 8000).includes(0);
+
+function sourceIndex(dir, files) {
+  let total = 0;
+  return {
+    files: files.map((rel) => {
+      const size = fs.statSync(path.join(dir, rel)).size;
+      if (size > LIMITS.source || total + size > LIMITS.sources) return { path: rel, size, text: null };
+      const buf = fs.readFileSync(path.join(dir, rel));
+      if (!isText(buf)) return { path: rel, size, text: null };
+      total += size;
+      return { path: rel, size, text: buf.toString('utf8') };
+    }),
+  };
 }
 
 async function sectionsOf(page, sectionSelector) {
@@ -73,57 +83,6 @@ async function sectionsOf(page, sectionSelector) {
   return found.filter((s) => s.h >= 120).sort((a, b) => a.y - b.y).slice(0, LIMITS.sections);
 }
 
-function encode(frames, from, to, out, { fps = 30, width = 1280 }) {
-  const files = framesAt(frames, from, to, fps);
-  const list = `${out}.txt`;
-  fs.writeFileSync(list, concatList(files, fps));
-  ffmpeg(['-f', 'concat', '-safe', '0', '-i', list, '-vf', `fps=${fps},scale=${width}:-2:flags=lanczos`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '27', '-preset', 'veryfast', '-movflags', '+faststart', '-an', out]);
-  fs.rmSync(list, { force: true });
-}
-
-async function recordSections(browser, url, sections, vp, out, { speed = 900, holdMs = 1800, introMs = 2500 } = {}) {
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'roto-share-'));
-  const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile, hasTouch: vp.mobile });
-  try {
-    const page = await context.newPage();
-    const { cdp, frames, still } = await record(context, page, work, vp);
-    const t0 = Date.now() / 1000;
-    await page.goto(url, { waitUntil: 'load', timeout: 60000 });
-    await page.mouse.move(vp.width / 2, vp.height / 2);
-    const hold = async (ms) => {
-      for (let left = ms; left > 0; left -= 500) {
-        await page.waitForTimeout(Math.min(500, left));
-        await still();
-      }
-    };
-    await hold(introMs);
-    const marks = [t0];
-    let at = 0;
-    const max = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
-    for (const s of sections.slice(1)) {
-      marks.push(Date.now() / 1000);
-      const to = Math.min(s.y, max);
-      for (const dy of scrollSteps(to - at, speed)) {
-        await page.mouse.wheel(0, dy);
-        await page.waitForTimeout(50);
-      }
-      at = to;
-      await hold(holdMs);
-    }
-    const t1 = Date.now() / 1000;
-    marks.push(t1);
-    await cdp.send('Page.stopScreencast');
-    const sorted = [...frames].sort((a, b) => a.t - b.t);
-    encode(sorted, t0, t1, path.join(out, 'site.mp4'), {});
-    sections.forEach((s, i) => {
-      encode(sorted, marks[i], marks[i + 1], path.join(out, `section-${i}.mp4`), { width: 960 });
-    });
-  } finally {
-    await context.close();
-    fs.rmSync(work, { recursive: true, force: true });
-  }
-}
-
 async function shootSections(page, sections, vp, out, settleMs) {
   for (const [i, s] of sections.entries()) {
     await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), s.y);
@@ -138,30 +97,107 @@ async function shootSections(page, sections, vp, out, settleMs) {
   }
 }
 
+const VITE_CLIENT = `import '/@vite/env';
+const styles = new Map();
+const noop = () => {};
+export function createHotContext() { return { data: {}, accept: noop, acceptExports: noop, dispose: noop, prune: noop, invalidate: noop, decline: noop, on: noop, off: noop, send: noop }; }
+export function updateStyle(id, css) { let s = styles.get(id); if (!s) { s = document.createElement('style'); s.setAttribute('data-vite-dev-id', id); document.head.appendChild(s); styles.set(id, s); } s.textContent = css; }
+export function removeStyle(id) { const s = styles.get(id); if (s) { s.remove(); styles.delete(id); } }
+export function injectQuery(url) { return url; }
+export class ErrorOverlay extends HTMLElement {}
+`;
+
+const TEXTUAL = /^(text\/|application\/(javascript|json|xml|manifest\+json|ld\+json)|image\/svg\+xml)/;
+const keyOf = (p) => crypto.createHash('sha256').update(p).digest('hex').slice(0, 32);
+
+function withoutOrigin(buf, type, origin) {
+  if (!TEXTUAL.test(type)) return buf;
+  const host = new URL(origin).host;
+  const text = buf.toString('utf8').split(origin).join('').split(`//${host}`).join('');
+  return Buffer.from(text, 'utf8');
+}
+
+async function snapshot(context, page, rebuild, out) {
+  const origin = new URL(rebuild).origin;
+  const seen = new Map();
+  page.on('response', (res) => {
+    const req = res.request();
+    const u = new URL(res.url());
+    if (u.origin !== origin || req.method() !== 'GET' || (res.status() >= 300 && res.status() < 400)) return;
+    const p = u.pathname + u.search;
+    const style = req.resourceType() === 'stylesheet';
+    const id = style && [...seen.values()].some((e) => e.path === p && !e.style) ? `${p} style` : p;
+    if (!style && seen.has(p) && seen.get(p).style) seen.set(`${p} style`, seen.get(p));
+    seen.set(id, {
+      path: p,
+      style,
+      status: res.status(),
+      type: (res.headers()['content-type'] || 'application/octet-stream').split(';')[0].trim(),
+      headers: req.headers(),
+      body: res.status() === 200 ? res.body().catch(() => null) : Promise.resolve(null),
+    });
+  });
+  await page.goto(rebuild, { waitUntil: 'load', timeout: 60000 });
+  await page.waitForTimeout(1500);
+  await page.evaluate(scrollThrough, {});
+  await page.waitForTimeout(1000);
+  if ([...seen.keys()].some((p) => p.split('?')[0] === '/@vite/client') && !seen.has('/@vite/env')) {
+    seen.set('/@vite/env', { path: '/@vite/env', style: false, status: 200, type: 'text/javascript', headers: {}, body: Promise.resolve(null) });
+  }
+  const entry = new URL(rebuild).pathname + new URL(rebuild).search;
+  if (!seen.has(entry)) throw new Error(`${rebuild} did not load as a page`);
+  if (seen.size > LIMITS.siteFiles) throw new Error(`the page loads ${seen.size} files, over the ${LIMITS.siteFiles} limit: share a production build`);
+  fs.mkdirSync(path.join(out, 'site'), { recursive: true });
+  const files = [];
+  for (const [id, e] of seen) {
+    let body = await e.body, type = e.type;
+    if (e.path.split('?')[0] === '/@vite/client') {
+      body = Buffer.from(VITE_CLIENT);
+      type = 'text/javascript';
+    } else if (!body) {
+      const headers = Object.fromEntries(Object.entries(e.headers).filter(([k]) => /^(accept|sec-fetch-dest)$/i.test(k)));
+      const res = await context.request.get(origin + e.path, { headers, failOnStatusCode: false, maxRedirects: 0 });
+      if (res.status() !== 200) continue;
+      type = (res.headers()['content-type'] || type).split(';')[0].trim();
+      body = await res.body();
+    }
+    body = withoutOrigin(body, type, origin);
+    if (body.length > LIMITS.siteFile) throw new Error(`${e.path} is ${mb(body.length)}, over the ${mb(LIMITS.siteFile)} limit for one file`);
+    const key = keyOf(id);
+    fs.writeFileSync(path.join(out, 'site', key), body);
+    files.push({ path: id, key, type, size: body.length });
+  }
+  return { entry, files };
+}
+
+const PACKED = /^(manifest\.json|code\.tar\.gz(\.list)?|code\.json|section-\d+\.jpg|site)$/;
+
 function clearOut(out) {
   if (fs.existsSync(out)) {
-    const left = fs.readdirSync(out);
-    if (left.some((f) => !/^(manifest\.json|site\.mp4|code\.tar\.gz(\.list)?|section-\d+\.(jpg|mp4)(\.txt)?|site\.mp4\.txt)$/.test(f))) throw new Error(`${out} already holds other files: choose another --out`);
+    if (fs.readdirSync(out).some((f) => !PACKED.test(f))) throw new Error(`${out} already holds other files: choose another --out`);
     fs.rmSync(out, { recursive: true, force: true });
   }
   fs.mkdirSync(out, { recursive: true });
 }
 
-async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', sectionSelector = null, settleMs = 1000, video = true, version = null }) {
+async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', sectionSelector = null, settleMs = 1000, version = null }) {
   const parsed = new URL(original);
   if (!/^https?:$/.test(parsed.protocol)) throw new Error(`--url takes the original's http(s) address, not "${original}"`);
+  if (!/^https?:$/.test(new URL(rebuild).protocol)) throw new Error(`--rebuild takes the address the rebuild runs at, such as http://localhost:5173, not "${rebuild}"`);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`${dir} is not a folder`);
   const vp = parseViewport(viewport);
   clearOut(out);
-  const code = packCode(dir, codeFiles(dir), path.join(out, 'code.tar.gz'));
+  const listed = codeFiles(dir);
+  const code = packCode(dir, listed, path.join(out, 'code.tar.gz'));
+  fs.writeFileSync(path.join(out, 'code.json'), JSON.stringify(sourceIndex(dir, listed)));
   const browser = await launch();
-  let sections, title, videos = false;
+  let sections, title, site;
   try {
     const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile, hasTouch: vp.mobile });
     const page = await context.newPage();
-    await page.goto(rebuild, { waitUntil: 'load', timeout: 60000 });
-    await page.waitForTimeout(1500);
+    site = await snapshot(context, page, rebuild, out);
     title = (await page.title()).slice(0, 120);
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
     sections = await sectionsOf(page, sectionSelector);
     if (!sections.length) {
       const h = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -169,37 +205,35 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
     }
     await shootSections(page, sections, vp, out, settleMs);
     await context.close();
-    if (video && hasFfmpeg()) {
-      await recordSections(browser, rebuild, sections, vp, out);
-      videos = true;
-    }
   } finally {
     await browser.close();
   }
   const manifest = {
-    format: 1,
+    format: 2,
     original: parsed.href,
     title,
     viewport: `${vp.width}x${vp.height}`,
     cli: version,
-    video: videos ? 'site.mp4' : null,
     code: { file: 'code.tar.gz', files: code.files, bytes: code.bytes },
-    sections: sections.map((s, i) => ({ ...s, shot: `section-${i}.jpg`, clip: videos ? `section-${i}.mp4` : null })),
+    source: 'code.json',
+    sections: sections.map((s, i) => ({ ...s, shot: `section-${i}.jpg` })),
+    site,
   };
   fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   return manifest;
 }
 
 function packFiles(out, manifest) {
-  const names = ['code.tar.gz', ...(manifest.video ? [manifest.video] : []), ...manifest.sections.flatMap((s) => [s.shot, s.clip].filter(Boolean))];
-  return names.map((name) => ({ name, size: fs.statSync(path.join(out, name)).size }));
+  const named = ['code.tar.gz', manifest.source, ...manifest.sections.map((s) => s.shot)].map((name) => ({ name, size: fs.statSync(path.join(out, name)).size }));
+  return [...named, ...manifest.site.files.map((f) => ({ name: `site/${f.key}`, size: f.size }))];
 }
 
-const TYPES = { '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.gz': 'application/gzip' };
+const TYPES = { '.jpg': 'image/jpeg', '.json': 'application/json', '.gz': 'application/gzip' };
 
-async function upload(out, { endpoint = process.env.ROTO_GALLERY_URL || GALLERY, fetchImpl = fetch } = {}) {
+async function upload(out, { endpoint = process.env.ROTO_GALLERY_URL || GALLERY, fetchImpl = fetch, parallel = 6 } = {}) {
   const manifest = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'));
   const files = packFiles(out, manifest);
+  const types = new Map(manifest.site.files.map((f) => [`site/${f.key}`, f.type]));
   const call = async (url, init) => {
     const res = await fetchImpl(url, init);
     const body = await res.text();
@@ -209,10 +243,14 @@ async function upload(out, { endpoint = process.env.ROTO_GALLERY_URL || GALLERY,
   const base = endpoint.replace(/\/$/, '');
   const made = await call(`${base}/api/shares`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ manifest, files }) });
   const auth = { authorization: `Bearer ${made.token}` };
-  for (const f of files) {
-    const type = TYPES[path.extname(f.name)] || 'application/octet-stream';
-    await call(`${base}/api/shares/${made.id}/files/${f.name}`, { method: 'PUT', headers: { ...auth, 'content-type': type }, body: fs.readFileSync(path.join(out, f.name)) });
-  }
+  const queue = [...files];
+  const send = async () => {
+    for (let f = queue.shift(); f; f = queue.shift()) {
+      const type = types.get(f.name) || TYPES[path.extname(f.name)] || 'application/octet-stream';
+      await call(`${base}/api/shares/${made.id}/files/${f.name}`, { method: 'PUT', headers: { ...auth, 'content-type': type }, body: fs.readFileSync(path.join(out, f.name)) });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(parallel, files.length) }, send));
   await call(`${base}/api/shares/${made.id}/finish`, { method: 'POST', headers: auth });
   return { id: made.id, url: `${base}/s/${made.id}` };
 }
@@ -222,11 +260,12 @@ function describe(out, manifest) {
   const total = files.reduce((n, f) => n + f.size, 0);
   return [
     `Pack in ${out} (${mb(total)}):`,
-    `  ${manifest.sections.length} sections, each a screenshot${manifest.video ? ' and a clip, plus a video of the whole page' : ''}`,
+    `  the page as it runs (${manifest.site.files.length} files), so the gallery can show it live`,
+    `  ${manifest.sections.length} sections, each with a screenshot`,
     `  the code: ${manifest.code.files} files, ${mb(manifest.code.bytes)} (.env files, keys and node_modules are left out)`,
     `  the original's address: ${manifest.original}`,
     'Share only what you may share: your own site, a template you are licensed to use, or a site you have permission for.',
   ].join('\n');
 }
 
-module.exports = { buildPack, upload, describe, codeFiles, packCode, packFiles, isSecret, GALLERY, LIMITS };
+module.exports = { buildPack, upload, describe, codeFiles, packCode, packFiles, sourceIndex, isSecret, keyOf, GALLERY, LIMITS };
