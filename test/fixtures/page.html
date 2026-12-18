@@ -20,6 +20,7 @@
 <section id="footer"><img src="photo.svg" srcset="photo.svg 800w,photo-large.svg 1600w" sizes="400px" alt="" style="position:absolute;left:40px;top:40px;width:400px;height:200px;object-fit:cover"></section>
 <script>
   for (const flag of ['wide', 'nohover', 'still']) if (location.search.includes(flag)) document.body.classList.add(flag);
+  if (location.search.includes('smooth')) document.documentElement.style.scrollBehavior = 'smooth';
   if (location.search.includes('still')) document.querySelector('#hero h1').classList.remove('pre');
   else setTimeout(() => document.querySelector('#hero h1').classList.remove('pre'), location.search.includes('late') ? 700 : 300);
 </script>

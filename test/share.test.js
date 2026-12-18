@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { pathToFileURL } = require('url');
-const { buildPack, upload, codeFiles, packCode, isSecret } = require('../src/share.js');
+const { buildPack, upload, codeFiles, packCode, isSecret, LIMITS } = require('../src/share.js');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'roto-share-test-'));
 const write = (root, rel, body = 'x') => {
@@ -36,6 +36,17 @@ test('the code pack holds exactly the listed files and refuses one over the limi
   const listed = spawnSync('tar', ['-tzf', out], { encoding: 'utf8' }).stdout.trim().split('\n').sort();
   assert.deepStrictEqual(listed, ['index.html', 'src/a b.js']);
   assert.throws(() => packCode(dir, [], out), /no files/);
+  write(dir, 'big.txt', 'a'.repeat(4000));
+  const limit = LIMITS.code;
+  LIMITS.code = 2000;
+  try {
+    assert.ok(packCode(dir, codeFiles(dir), out).bytes > LIMITS.code, 'what compresses under the limit is kept');
+    write(dir, 'noise.bin', require('crypto').randomBytes(4000));
+    assert.throws(() => packCode(dir, codeFiles(dir), out), /packs to .* over the .* limit[\s\S]*noise\.bin/);
+    assert.ok(!fs.existsSync(out));
+  } finally {
+    LIMITS.code = limit;
+  }
 });
 
 test('a pack is made from the running rebuild and sent in order with its token', async () => {
@@ -47,7 +58,9 @@ test('a pack is made from the running rebuild and sent in order with its token',
   fs.rmSync(out, { recursive: true });
   await assert.rejects(buildPack({ dir, original: 'ftp://example.com', rebuild: 'about:blank', out }), /http\(s\)/);
 
-  const rebuild = pathToFileURL(path.join(__dirname, 'fixtures/page.html')).href;
+  write(out, 'section-0.jpg');
+  write(out, 'code.tar.gz.list');
+  const rebuild = `${pathToFileURL(path.join(__dirname, 'fixtures/page.html')).href}?smooth`;
   const manifest = await buildPack({ dir, original: 'https://www.example.com/', rebuild, out, settleMs: 200, version: '9.9.9' });
   assert.strictEqual(manifest.original, 'https://www.example.com/');
   assert.strictEqual(manifest.code.files, 1);

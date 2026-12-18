@@ -10,7 +10,7 @@ const GALLERY = 'https://rotoscoper-gallery.dainjung.workers.dev';
 const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.nuxt', '.output', '.svelte-kit', '.vercel', '.netlify', '.turbo', '.cache', '.parcel-cache', 'dist', 'build', 'out', 'coverage', '.roto-share', '.claude', '.idea', '.vscode']);
 const SECRET = [/^\.env(\..*)?$/, /\.(pem|key|p12|pfx|keystore|jks)$/i, /^id_(rsa|ed25519|ecdsa|dsa)/, /^\.npmrc$/, /^\.netrc$/, /^\.pypirc$/, /credentials.*\.json$/i, /secrets?\.(json|ya?ml|toml)$/i, /service-account.*\.json$/i, /^\.dev\.vars$/, /\.sqlite3?$/, /\.db$/, /^\.DS_Store$/];
 const KEEP = [/^\.env\.example$/, /^\.env\.sample$/];
-const LIMITS = { code: 50 * 2 ** 20, sections: 30 };
+const LIMITS = { code: 60 * 2 ** 20, sections: 30 };
 
 const isSecret = (name) => !KEEP.some((r) => r.test(name)) && SECRET.some((r) => r.test(name));
 const skipped = (rel) => rel.split('/').some((part, i, all) => (i < all.length - 1 ? SKIP_DIRS.has(part) : isSecret(part)));
@@ -36,17 +36,19 @@ function codeFiles(dir) {
 
 function packCode(dir, files, out) {
   if (!files.length) throw new Error(`no files to share in ${dir}`);
-  const size = files.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
-  if (size > LIMITS.code) {
-    const big = files.map((f) => [f, fs.statSync(path.join(dir, f)).size]).sort((a, b) => b[1] - a[1]).slice(0, 5);
-    throw new Error(`the code is ${mb(size)}, over the ${mb(LIMITS.code)} limit. Largest files:\n${big.map(([f, s]) => `  ${mb(s)}  ${f}`).join('\n')}`);
-  }
+  const sizes = files.map((f) => [f, fs.statSync(path.join(dir, f)).size]);
   const list = `${out}.list`;
   fs.writeFileSync(list, files.join('\0'));
   const r = spawnSync('tar', ['-czf', out, '-C', dir, '--null', '-T', list], { encoding: 'utf8' });
   fs.rmSync(list, { force: true });
   if (r.error || r.status !== 0) throw new Error(`tar failed: ${(r.stderr || (r.error && r.error.message) || '').trim()}`);
-  return { files: files.length, bytes: size };
+  const packed = fs.statSync(out).size;
+  if (packed > LIMITS.code) {
+    fs.rmSync(out, { force: true });
+    const big = sizes.sort((a, b) => b[1] - a[1]).slice(0, 5);
+    throw new Error(`the code packs to ${mb(packed)}, over the ${mb(LIMITS.code)} limit. Largest files:\n${big.map(([f, s]) => `  ${mb(s)}  ${f}`).join('\n')}`);
+  }
+  return { files: files.length, bytes: sizes.reduce((n, [, s]) => n + s, 0) };
 }
 
 const mb = (n) => `${(n / 2 ** 20).toFixed(1)} MB`;
@@ -124,20 +126,22 @@ async function recordSections(browser, url, sections, vp, out, { speed = 900, ho
 
 async function shootSections(page, sections, vp, out, settleMs) {
   for (const [i, s] of sections.entries()) {
-    const top = await page.evaluate((y) => {
-      scrollTo(0, y);
-      return y - scrollY;
-    }, s.y);
+    await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), s.y);
     await page.waitForTimeout(settleMs);
-    const height = Math.max(1, Math.min(s.h, vp.height - top));
-    await page.screenshot({ path: path.join(out, `section-${i}.jpg`), type: 'jpeg', quality: 82, clip: { x: 0, y: top, width: vp.width, height } });
+    const top = await page.evaluate((y) => y - scrollY, s.y);
+    const file = path.join(out, `section-${i}.jpg`);
+    if (top >= 0 && top < vp.height) {
+      await page.screenshot({ path: file, type: 'jpeg', quality: 82, clip: { x: 0, y: top, width: vp.width, height: Math.min(s.h, vp.height - top) } });
+    } else {
+      await page.screenshot({ path: file, type: 'jpeg', quality: 82, fullPage: true, clip: { x: 0, y: s.y, width: vp.width, height: Math.min(s.h, vp.height) } });
+    }
   }
 }
 
 function clearOut(out) {
   if (fs.existsSync(out)) {
     const left = fs.readdirSync(out);
-    if (left.length && !left.includes('manifest.json')) throw new Error(`${out} already holds other files: choose another --out`);
+    if (left.some((f) => !/^(manifest\.json|site\.mp4|code\.tar\.gz(\.list)?|section-\d+\.(jpg|mp4)(\.txt)?|site\.mp4\.txt)$/.test(f))) throw new Error(`${out} already holds other files: choose another --out`);
     fs.rmSync(out, { recursive: true, force: true });
   }
   fs.mkdirSync(out, { recursive: true });
