@@ -1,5 +1,5 @@
 import { LIMITS, Refused, cleanManifest, cleanFiles, contentType, domainOf, parseRange, sameText } from './rules.js';
-import { sitesPage, sectionsPage, sitePage, adminPage, messagePage } from './pages.js';
+import { sitesPage, sectionsPage, sitePage, adminPage, loginPage, messagePage } from './pages.js';
 
 const DAY = 24 * 3600 * 1000;
 const PER_PAGE = 24;
@@ -122,17 +122,45 @@ async function report(req, env) {
   return html(messagePage('Thank you', 'The report was sent. A page reported as someone else’s is taken down once it is checked.'));
 }
 
-function isAdmin(req, env) {
-  if (!env.ADMIN_PASSWORD) return false;
-  const auth = req.headers.get('authorization') || '';
-  if (!auth.startsWith('Basic ')) return false;
-  let pair;
-  try {
-    pair = atob(auth.slice(6));
-  } catch {
-    return false;
+const SESSION_DAYS = 30;
+const COOKIE = 'roto_review';
+
+async function sign(secret, text) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text));
+  return [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const cookieOf = (req, name) => (req.headers.get('cookie') || '').split(/;\s*/).map((c) => c.split('=')).find(([k]) => k === name)?.[1] || '';
+
+async function signedIn(req, env) {
+  const [exp, mac] = cookieOf(req, COOKIE).split('.');
+  if (!exp || !mac || !(Number(exp) > Date.now())) return false;
+  return sameText(mac, await sign(env.ADMIN_PASSWORD, `review:${exp}`));
+}
+
+async function session(env, url) {
+  const exp = Date.now() + SESSION_DAYS * DAY;
+  const secure = url.protocol === 'https:' ? '; Secure' : '';
+  return `${COOKIE}=${exp}.${await sign(env.ADMIN_PASSWORD, `review:${exp}`)}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}${secure}`;
+}
+
+const redirect = (to, cookie = null) => new Response(null, { status: 303, headers: { location: to, 'cache-control': 'no-store', ...(cookie ? { 'set-cookie': cookie } : {}) } });
+
+async function login(req, env, url) {
+  const ip = await ipHash(req, env);
+  const hour = Date.now() - 3600 * 1000;
+  const failed = await env.DB.prepare('SELECT COUNT(*) AS n FROM login_failures WHERE ip_hash = ? AND at > ?').bind(ip, hour).first();
+  if (failed.n >= 10) return html(loginPage({ error: 'Too many wrong passwords. Try again in an hour.' }), 429, { 'cache-control': 'no-store' });
+  const password = String((await req.formData()).get('password') || '');
+  if (!password || !sameText(password, env.ADMIN_PASSWORD)) {
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO login_failures (ip_hash, at) VALUES (?, ?)').bind(ip, Date.now()),
+      env.DB.prepare('DELETE FROM login_failures WHERE at < ?').bind(hour),
+    ]);
+    return html(loginPage({ error: 'That password is not right.' }), 401, { 'cache-control': 'no-store' });
   }
-  return sameText(pair.slice(pair.indexOf(':') + 1), env.ADMIN_PASSWORD);
+  return redirect('/admin', await session(env, url));
 }
 
 async function removeShare(env, id) {
@@ -143,9 +171,14 @@ async function removeShare(env, id) {
 
 async function adminRoute(req, env, url, parts) {
   if (!env.ADMIN_PASSWORD) return new Response('not found', { status: 404 });
-  if (!isAdmin(req, env)) return new Response('sign in', { status: 401, headers: { 'www-authenticate': 'Basic realm="rotoscoper gallery review"' } });
   if (req.method === 'POST' && req.headers.get('origin') !== url.origin) return new Response('wrong origin', { status: 403 });
   const [, , kind, id, name] = parts;
+  if (kind === 'login') {
+    if (req.method === 'POST') return login(req, env, url);
+    return (await signedIn(req, env)) ? redirect('/admin') : html(loginPage({}), 200, { 'cache-control': 'no-store' });
+  }
+  if (kind === 'logout' && req.method === 'POST') return redirect('/admin/login', `${COOKIE}=; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=0`);
+  if (!(await signedIn(req, env))) return req.method === 'GET' && kind !== 'f' ? redirect('/admin/login') : new Response('sign in first', { status: 401 });
   if (req.method === 'GET' && !kind) {
     const q = (sql, ...a) => env.DB.prepare(sql).bind(...a).all().then((r) => r.results);
     return html(adminPage({
@@ -160,21 +193,24 @@ async function adminRoute(req, env, url, parts) {
   }
   if (req.method === 'GET' && kind === 'f') return serveFile(req, env, await getShare(env, id), name);
   if (req.method === 'POST' && kind === 'shares') {
-    const action = String((await req.formData()).get('action') || '');
+    const form = await req.formData();
+    const action = String(form.get('action') || '');
+    const back = String(form.get('back') || '');
+    const to = /^\/admin(\/s\/[a-z0-9]{12})?$/.test(back) ? back : `/admin/s/${id}`;
     const share = await getShare(env, id);
     if (!share) return new Response('not found', { status: 404 });
     if (action === 'delete') {
       await removeShare(env, id);
-      return Response.redirect(`${url.origin}/admin`, 303);
+      return redirect('/admin');
     }
     const status = { approve: 'approved', reject: 'rejected' }[action];
     if (!status) return new Response('unknown action', { status: 400 });
     await env.DB.prepare('UPDATE shares SET status = ?, reviewed_at = ? WHERE id = ?').bind(status, Date.now(), id).run();
-    return Response.redirect(`${url.origin}/admin/s/${id}`, 303);
+    return redirect(to);
   }
   if (req.method === 'POST' && kind === 'reports') {
     await env.DB.prepare('UPDATE reports SET done = 1 WHERE id = ?').bind(Number(id)).run();
-    return Response.redirect(`${url.origin}/admin`, 303);
+    return redirect('/admin');
   }
   return new Response('not found', { status: 404 });
 }

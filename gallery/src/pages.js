@@ -39,6 +39,31 @@ details{margin-top:10px}summary{cursor:pointer}textarea{width:100%;max-width:520
 .admin{display:grid;gap:18px}.row{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
 .row .strip{display:flex;gap:8px;overflow-x:auto;margin:10px 0}.row .strip img{height:120px;border-radius:8px;border:1px solid var(--line)}
 .flash{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:16px 0}
+.login{min-height:calc(100vh - 160px);display:grid;place-items:center}
+.login form{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:32px;box-shadow:0 20px 50px rgba(0,0,0,.06)}
+.login .mark{display:grid;place-items:center;width:52px;height:52px;border-radius:14px;background:var(--bg);border:1px solid var(--line);margin-bottom:18px}
+.login h1{font-size:24px;margin:0 0 6px}.login p{color:var(--soft);margin:0 0 22px;font-size:14px}
+.login label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+.login input{width:100%;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:inherit;font:inherit;outline:none}
+.login input:focus{border-color:var(--ink);box-shadow:0 0 0 3px rgba(127,127,127,.15)}
+.login button{width:100%;justify-content:center;margin-top:16px;padding:12px}
+.login .err{color:#d1332e;font-size:13px;margin:10px 0 0}.login .back{display:block;text-align:center;margin-top:18px;font-size:13px;color:var(--soft)}
+.signout{margin:0}.signout button{background:none;border:0;color:var(--soft);font:inherit;font-size:14px;cursor:pointer;padding:0}
+.counts{display:flex;gap:8px;margin:0 0 28px;flex-wrap:wrap}.counts a{padding:7px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);text-decoration:none;font-size:14px}.counts b{margin-left:4px}
+.queue{display:grid;gap:14px;margin-bottom:44px}
+.item{display:grid;grid-template-columns:220px minmax(0,1fr) auto;gap:20px;align-items:start;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+.item .cover{display:block;aspect-ratio:16/10;border-radius:10px;overflow:hidden;background:var(--line)}.item .cover img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}
+.item h3{margin:2px 0 4px;font-size:17px;letter-spacing:-.01em}.item .sub{color:var(--soft);font-size:13px;margin:0 0 10px}
+.item .strip{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}.item .strip img{height:54px;border-radius:6px;border:1px solid var(--line)}
+.item .acts{display:flex;flex-direction:column;gap:8px;min-width:120px}.item .acts form{margin:0}.item .acts .btn{width:100%;justify-content:center}
+.queue .empty{padding:18px 20px;text-align:left;border:1px dashed var(--line);border-radius:14px;margin:0}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line)}
+.pill.pending{background:#fff4d6;color:#7a5600;border-color:#f3dc9b}.pill.approved{background:#dcf5e3;color:#14612f;border-color:#a8dfb9}.pill.rejected{background:#fde2e1;color:#8f1d19;border-color:#f3b3b0}
+.reviewbar{position:sticky;top:12px;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:8px 0 8px;box-shadow:0 8px 24px rgba(0,0,0,.06)}
+.reviewbar form{display:flex;gap:8px;margin:0 0 0 auto}
+.report{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
+.report p{margin:6px 0 0;white-space:pre-wrap}
+@media (max-width:820px){.item{grid-template-columns:1fr}.item .acts{flex-direction:row}}
 `;
 
 const HOVER = `<script>
@@ -52,17 +77,32 @@ document.querySelectorAll('[data-hover]').forEach((el) => {
 });
 </script>`;
 
-export function layout({ title, body, tab = null, head = '' }) {
+export function layout({ title, body, tab = null, head = '', admin = false }) {
   const link = (href, name, key) => `<a href="${href}" class="${tab === key ? 'on' : ''}">${name}</a>`;
+  const right = admin
+    ? '<form class="signout" method="post" action="/admin/logout"><button>Sign out</button></form>'
+    : '<a class="gh" href="https://github.com/DainoJung/rotoscoper">GitHub</a>';
+  const nav = admin
+    ? `<nav>${link('/admin', 'Review', 'review')}${link('/', 'Gallery', 'gallery')}</nav>`
+    : `<nav>${link('/', 'Sites', 'sites')}${link('/sections', 'Sections', 'sections')}</nav>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title><meta name="description" content="Websites rebuilt with rotoscoper: every page whole and section by section, with its motion and its code.">
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(LOGO.replaceAll('currentColor', '#111'))}">${head}
+${admin ? '<meta name="robots" content="noindex">' : ''}<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(LOGO.replaceAll('currentColor', '#111'))}">${head}
 <style>${CSS}</style></head><body>
-<header class="top"><a class="brand" href="/">${LOGO}rotoscoper gallery</a>
-<nav>${link('/', 'Sites', 'sites')}${link('/sections', 'Sections', 'sections')}</nav>
-<a class="gh" href="https://github.com/DainoJung/rotoscoper">GitHub</a></header>
+<header class="top"><a class="brand" href="${admin ? '/admin' : '/'}">${LOGO}rotoscoper gallery</a>
+${tab === null && admin ? '' : nav}${right}</header>
 <main>${body}</main>${HOVER}</body></html>`;
 }
+
+const ago = (t) => {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+};
+
+const mb = (n) => `${(n / 2 ** 20).toFixed(1)} MB`;
 
 const sectionCount = (m) => `${m.sections.length} section${m.sections.length === 1 ? '' : 's'}`;
 
@@ -101,12 +141,15 @@ export function sitePage(share, { files, admin = false, flash = '' }) {
   const m = share.manifest;
   const sections = m.sections.map((s, i) => `<div class="sec" id="section-${i}"><div class="label"><b>${esc(s.name)}</b><span>Section ${i + 1} of ${m.sections.length}</span></div>
 <div class="shot">${s.clip ? `<video src="${files}/${s.clip}" poster="${files}/${s.shot}" muted loop playsinline controls preload="none"></video>` : `<img src="${files}/${s.shot}" alt="${esc(s.name)}" loading="lazy">`}</div></div>`).join('');
-  const review = admin ? `<form method="post" action="/admin/shares/${share.id}" class="bar"><span>Status: <b>${esc(share.status)}</b></span>
+  const review = admin ? `<div class="reviewbar"><a class="btn" href="/admin">← All shares</a><span class="pill ${esc(share.status)}">${esc(share.status)}</span><span style="color:var(--soft);font-size:13px">sent ${ago(share.created_at)}</span>
+<form method="post" action="/admin/shares/${share.id}"><input type="hidden" name="back" value="/admin/s/${share.id}">
 ${share.status !== 'approved' ? '<button class="btn dark" name="action" value="approve">Approve</button>' : ''}
 ${share.status !== 'rejected' ? '<button class="btn" name="action" value="reject">Reject</button>' : ''}
-<button class="btn" name="action" value="delete">Delete for good</button></form>` : '';
+<button class="btn" name="action" value="delete" onclick="return confirm('Delete this share and its files for good?')">Delete</button></form></div>` : '';
   return layout({
     title: `${share.domain} · rotoscoper gallery`,
+    admin,
+    tab: admin ? 'review' : null,
     body: `${flash ? `<div class="flash">${esc(flash)}</div>` : ''}${review}<h1>${esc(share.domain)}</h1>
 <p class="lede">${m.title ? `${esc(m.title)} · ` : ''}${sectionCount(m)} · ${esc(m.viewport)}</p>
 <div class="bar"><a class="btn dark" href="${files}/code.tar.gz" download>Download the code · ${m.code.files} file${m.code.files === 1 ? '' : 's'}</a><a class="btn" href="${esc(m.original)}" rel="nofollow noopener" target="_blank">Open the original ↗</a></div>
@@ -118,17 +161,39 @@ ${admin ? '' : `<details><summary>Report this page or ask for it to be taken dow
 }
 
 export function adminPage({ pending, reports, approved }) {
-  const row = (s) => `<div class="row"><b>${esc(s.domain)}</b> · ${esc(s.status)} · ${new Date(s.created_at).toISOString().slice(0, 16).replace('T', ' ')} · ${s.manifest.code.files} code files
-<div class="strip">${s.manifest.sections.map((x) => `<img src="/admin/f/${s.id}/${x.shot}" alt="" loading="lazy">`).join('')}</div>
-<a class="btn" href="/admin/s/${s.id}">Review</a></div>`;
+  const act = (s, action, label, cls = '') => `<form method="post" action="/admin/shares/${s.id}"><input type="hidden" name="back" value="/admin"><button class="btn ${cls}" name="action" value="${action}">${label}</button></form>`;
+  const item = (s) => {
+    const m = s.manifest;
+    const size = s.files.reduce((n, f) => n + f.size, 0);
+    return `<div class="item"><a class="cover" href="/admin/s/${s.id}"><img src="/admin/f/${s.id}/${m.sections[0].shot}" alt="" loading="lazy"></a>
+<div><h3>${esc(s.domain)} <span class="pill ${esc(s.status)}">${esc(s.status)}</span></h3>
+<p class="sub">${m.title ? `${esc(m.title)} · ` : ''}${m.sections.length} sections · ${m.code.files} code files · ${mb(size)} · sent ${ago(s.created_at)}</p>
+<div class="strip">${m.sections.map((x) => `<img src="/admin/f/${s.id}/${x.shot}" alt="" loading="lazy" title="${esc(x.name)}">`).join('')}</div></div>
+<div class="acts"><a class="btn" href="/admin/s/${s.id}">Open</a>${s.status === 'approved' ? act(s, 'reject', 'Take down') : `${act(s, 'approve', 'Approve', 'dark')}${act(s, 'reject', 'Reject')}`}</div></div>`;
+  };
+  const report = (r) => `<div class="report"><div><a href="/admin/s/${esc(r.share_id)}">${esc(r.share_id)}</a> <span style="color:var(--soft);font-size:13px">· ${ago(r.created_at)}</span><p>${esc(r.reason)}</p></div>
+<form method="post" action="/admin/reports/${r.id}"><button class="btn">Mark handled</button></form></div>`;
   return layout({
     title: 'Review · rotoscoper gallery',
-    body: `<h1>Review</h1>
-<h2>Waiting (${pending.length})</h2><div class="admin">${pending.map(row).join('') || '<p class="empty">Nothing waiting.</p>'}</div>
-<h2 style="margin-top:40px">Reports (${reports.length})</h2><div class="admin">${reports.map((r) => `<div class="row"><a href="/admin/s/${esc(r.share_id)}">${esc(r.share_id)}</a> · ${new Date(r.created_at).toISOString().slice(0, 16).replace('T', ' ')}<p>${esc(r.reason)}</p>
-<form method="post" action="/admin/reports/${r.id}"><button class="btn">Mark handled</button></form></div>`).join('') || '<p class="empty">No open reports.</p>'}</div>
-<h2 style="margin-top:40px">Public (latest ${approved.length})</h2><div class="admin">${approved.map(row).join('')}</div>`,
+    admin: true,
+    tab: 'review',
+    body: `<h1>Review</h1><p class="lede">What people send stays hidden until you approve it.</p>
+<div class="counts"><a href="#waiting">Waiting<b>${pending.length}</b></a><a href="#reports">Reports<b>${reports.length}</b></a><a href="#public">Public<b>${approved.length}</b></a></div>
+<h2 id="waiting">Waiting</h2><div class="queue">${pending.map(item).join('') || '<p class="empty">Nothing waiting.</p>'}</div>
+<h2 id="reports">Reports</h2><div class="queue">${reports.map(report).join('') || '<p class="empty">No open reports.</p>'}</div>
+<h2 id="public">Public</h2><div class="queue">${approved.map(item).join('') || '<p class="empty">Nothing public yet.</p>'}</div>`,
   });
+}
+
+export function loginPage({ error = '' }) {
+  return layout({
+    title: 'Sign in · rotoscoper gallery',
+    admin: true,
+    body: `<div class="login"><form method="post" action="/admin/login"><div class="mark">${LOGO}</div>
+<h1>Review shares</h1><p>Sign in to approve what people send to the gallery.</p>
+<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
+${error ? `<p class="err">${esc(error)}</p>` : ''}<button class="btn dark">Sign in</button><a class="back" href="/">Back to the gallery</a></form></div>`,
+  }).replace('<form class="signout" method="post" action="/admin/logout"><button>Sign out</button></form>', '');
 }
 
 export function messagePage(title, text) {

@@ -18,7 +18,6 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
   try {
     const base = `http://${worker.address}:${worker.port}`;
     const call = (p, init = {}) => fetch(base + p, { redirect: 'manual', ...init });
-    const admin = { authorization: `Basic ${btoa('x:pw')}` };
     const manifest = {
       format: 1, original: 'https://example.com/', title: 'Example', viewport: '1440x900', cli: '0.5.0', video: null,
       code: { file: 'code.tar.gz', files: 1, bytes: 4 },
@@ -42,12 +41,29 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     assert.strictEqual((await call(`/s/${id}`)).status, 404);
     assert.strictEqual((await call(`/f/${id}/code.tar.gz`)).status, 404);
     assert.ok(!(await (await call('/')).text()).includes(id));
-    assert.strictEqual((await call('/admin')).status, 401);
-    assert.strictEqual((await call('/admin', { headers: { authorization: `Basic ${btoa('x:no')}` } })).status, 401);
+    const toLogin = await call('/admin');
+    assert.strictEqual(toLogin.status, 303);
+    assert.strictEqual(toLogin.headers.get('location'), '/admin/login');
+    assert.strictEqual((await call(`/admin/f/${id}/code.tar.gz`)).status, 401);
+    assert.match(await (await call('/admin/login')).text(), /type="password"/);
+    const signIn = (password, origin = base) => call('/admin/login', { method: 'POST', headers: { origin }, body: new URLSearchParams({ password }) });
+    assert.strictEqual((await signIn('pw', 'https://evil.test')).status, 403);
+    const wrong = await signIn('nope');
+    assert.strictEqual(wrong.status, 401);
+    assert.match(await wrong.text(), /not right/);
+    assert.strictEqual(wrong.headers.get('set-cookie'), null);
+    const ok = await signIn('pw');
+    assert.strictEqual(ok.status, 303);
+    const cookie = ok.headers.get('set-cookie').split(';')[0];
+    assert.match(ok.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/);
+    const admin = { cookie };
+    assert.strictEqual((await call('/admin', { headers: { cookie: cookie.replace(/.$/, (c) => (c === '0' ? '1' : '0')) } })).status, 303);
     assert.ok((await (await call('/admin', { headers: admin })).text()).includes(`/admin/s/${id}`));
-    const approve = (origin) => call(`/admin/shares/${id}`, { method: 'POST', headers: { ...admin, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: 'action=approve' });
+    const approve = (origin) => call(`/admin/shares/${id}`, { method: 'POST', headers: { ...admin, origin }, body: new URLSearchParams({ action: 'approve', back: '/admin' }) });
     assert.strictEqual((await approve('https://evil.test')).status, 403);
-    assert.strictEqual((await approve(base)).status, 303);
+    const approved = await approve(base);
+    assert.strictEqual(approved.status, 303);
+    assert.strictEqual(approved.headers.get('location'), '/admin');
 
     const page = await (await call(`/s/${id}`)).text();
     assert.ok(page.includes('Hero &lt;b&gt;') && !page.includes('Hero <b>'));
@@ -60,6 +76,11 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
 
     assert.strictEqual((await call('/api/reports', { method: 'POST', body: new URLSearchParams({ id, reason: 'I own this' }) })).status, 200);
     assert.ok((await (await call('/admin', { headers: admin })).text()).includes('I own this'));
+    const out = await call('/admin/logout', { method: 'POST', headers: { ...admin, origin: base } });
+    assert.match(out.headers.get('set-cookie'), /Max-Age=0/);
+
+    for (let i = 0; i < 9; i++) await signIn('nope');
+    assert.strictEqual((await signIn('pw')).status, 429);
   } finally {
     await worker.stop();
     fs.rmSync(state, { recursive: true, force: true });
