@@ -16,7 +16,7 @@ Give your coding agent a URL. Get a rebuild whose layout, animation, hover and s
 <a href="https://agentskills.io"><img alt="Agent Skill" src="https://img.shields.io/badge/agent-skill-black?style=flat-square"></a>
 <a href="https://github.com/DainoJung/rotoscoper/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/DainoJung/rotoscoper?style=flat-square&color=black"></a>
 
-[Quick start](#quick-start) · [Head to head](#head-to-head) · [Benchmark](#benchmark) · [Commands](#commands) · [How it works](#how-it-works) · [FAQ](#faq)
+[Quick start](#quick-start) · [Gallery](https://rotoscoper-gallery.dainjung.workers.dev) · [Head to head](#head-to-head) · [Benchmark](#benchmark) · [Commands](#commands) · [How it works](#how-it-works) · [FAQ](#faq)
 
 <img src="assets/showcase.gif" alt="A landing page and its rebuild playing side by side: the same intro, the same scroll-driven scene where characters fly into a sentence" width="100%">
 
@@ -193,7 +193,7 @@ Every measurement is also a function that takes a Playwright-compatible `page`: 
 
 ## Gallery
 
-Rebuilds people choose to share are collected in the rotoscoper gallery, where each one can be seen whole or section by section, with its motion, and its code downloaded.
+Rebuilds people choose to share are collected in the **[rotoscoper gallery](https://rotoscoper-gallery.dainjung.workers.dev)**, where each one can be seen whole or section by section, with its motion, and its code downloaded.
 
 ```bash
 npx -y rotoscoper share . --url https://original.example --rebuild http://localhost:5173
