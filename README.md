@@ -144,7 +144,7 @@ What made the difference in practice:
 | `roto bench <sites.json>` | Layout, scroll, timing and hover match for each rebuild, as a table and an image |
 | `roto capture <url> --out shot.png` | Reference screenshots: viewport, full page or one element |
 | `roto assets <url>` | Images (largest size offered), fonts and videos downloaded and mapped to where the page uses them |
-| `roto share <folder> --url <original> --rebuild <local-url>` | Send a finished rebuild to the gallery: each section as a screenshot and a clip, a video of the page, and the code |
+| `roto share <folder> --url <original> --rebuild <local-url>` | Send a finished rebuild to the gallery: a copy of the running page to view live, each section's screenshot, and the code |
 
 Browser commands take `--viewport desktop|tablet|phone|WIDTHxHEIGHT`. Run `roto <command> --help` for every option. `showcase` needs [ffmpeg](https://ffmpeg.org/download.html).
 
@@ -193,13 +193,13 @@ Every measurement is also a function that takes a Playwright-compatible `page`: 
 
 ## Gallery
 
-Rebuilds people choose to share are collected in the **[rotoscoper gallery](https://rotoscoper-gallery.dainjung.workers.dev)**, where each one can be seen whole or section by section, with its motion, and its code downloaded.
+Rebuilds people choose to share are collected in the **[rotoscoper gallery](https://rotoscoper-gallery.dainjung.workers.dev)**, where each one runs live in the page, whole or section by section, at desktop, tablet or phone width, with its code beside it to read or download.
 
 ```bash
 npx -y rotoscoper share . --url https://original.example --rebuild http://localhost:5173
 ```
 
-It records the running rebuild, packs the code (leaving out `.env` files, keys, `node_modules` and build output), shows what it will send and asks first. A share goes public only after review. Share only what you may share: your own site, a template you're licensed to use, or a site you have permission for. Each page has a link to report it or ask for it to be taken down.
+It saves a copy of the running rebuild as the browser loads it (a production build or a dev server both work; forms and server code don't run in the gallery), packs the code (leaving out `.env` files, keys, `node_modules` and build output), shows what it will send and asks first. A share goes public only after review. Share only what you may share: your own site, a template you're licensed to use, or a site you have permission for. Each page has a link to report it or ask for it to be taken down.
 
 ## Telemetry
 

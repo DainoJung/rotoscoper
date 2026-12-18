@@ -1,53 +1,75 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { cleanManifest, cleanFiles, expectedFiles, parseRange, esc, sameText, domainOf, LIMITS } from '../src/rules.js';
+import { cleanManifest, cleanFiles, expectedFiles, parseRange, esc, sameText, domainOf, keyOf, sandboxLabel, sandboxUrl, LIMITS } from '../src/rules.js';
 
+const k = (c) => c.repeat(32);
 const manifest = (over = {}) => ({
-  format: 1,
+  format: 2,
   original: 'https://www.example.com/',
   title: 'Example',
   viewport: '1440x900',
   cli: '0.5.0',
-  video: 'site.mp4',
   code: { file: 'code.tar.gz', files: 3, bytes: 1000 },
+  source: 'code.json',
   sections: [
-    { name: 'Hero', y: 0, h: 900, shot: 'section-0.jpg', clip: 'section-0.mp4' },
-    { name: 'Footer', y: 900, h: 300, shot: 'section-1.jpg', clip: null },
+    { name: 'Hero', y: 0, h: 900, shot: 'section-0.jpg' },
+    { name: 'Footer', y: 900, h: 300, shot: 'section-1.jpg' },
   ],
+  site: { entry: '/', files: [{ path: '/', key: k('a'), type: 'text/html', size: 10 }, { path: '/app.js?v=1', key: k('b'), type: 'text/javascript', size: 20 }] },
   ...over,
 });
 
 test('a manifest keeps only known fields and refuses what the gallery cannot show', () => {
-  const clean = cleanManifest({ ...manifest(), extra: '<script>', sections: [{ ...manifest().sections[0], evil: 1 }] });
-  assert.deepStrictEqual(Object.keys(clean).sort(), ['cli', 'code', 'format', 'original', 'sections', 'title', 'video', 'viewport']);
-  assert.deepStrictEqual(Object.keys(clean.sections[0]).sort(), ['clip', 'h', 'name', 'shot', 'y']);
+  const { manifest: clean, site } = cleanManifest({ ...manifest(), extra: '<script>', sections: [{ ...manifest().sections[0], evil: 1 }] });
+  assert.deepStrictEqual(Object.keys(clean).sort(), ['cli', 'code', 'entry', 'format', 'original', 'sections', 'source', 'title', 'viewport']);
+  assert.deepStrictEqual(Object.keys(clean.sections[0]).sort(), ['h', 'name', 'shot', 'y']);
+  assert.strictEqual(clean.entry, '/');
+  assert.deepStrictEqual(site.map((f) => f.path), ['/', '/app.js?v=1']);
   assert.strictEqual(domainOf(clean.original), 'example.com');
+  const files = manifest().site.files;
   for (const [over, why] of [
-    [{ format: 2 }, /format/],
+    [{ format: 1 }, /format/],
     [{ original: 'http://localhost:3000' }, /public site/],
     [{ original: 'javascript:alert(1)' }, /public site/],
     [{ viewport: 'big' }, /viewport/],
     [{ sections: [] }, /sections/],
-    [{ sections: Array.from({ length: LIMITS.sections + 1 }, (_, i) => ({ name: 'x', y: i, h: 1, shot: `section-${i}.jpg` })) }, /sections/],
     [{ sections: [{ name: 'x', y: 0, h: 1, shot: '../../etc.jpg' }] }, /section-0.jpg/],
-    [{ sections: [{ name: 'x', y: 0, h: 1, shot: 'section-0.jpg', clip: 'other.mp4' }] }, /section-0.mp4/],
-    [{ video: 'x.mp4' }, /site.mp4/],
     [{ title: 'x'.repeat(121) }, /title/],
     [{ code: { file: 'code.zip', files: 1, bytes: 1 } }, /code.file/],
+    [{ source: 'x.json' }, /source/],
+    [{ site: { entry: '/', files: [] } }, /site.files/],
+    [{ site: { entry: '/nope', files } }, /entry/],
+    [{ site: { entry: '/', files: [files[0], { ...files[1], key: files[0].key }] } }, /own 32-character key/],
+    [{ site: { entry: '/', files: [files[0], { ...files[1], path: '/' }] } }, /own 32-character key/],
+    [{ site: { entry: '/', files: [files[0], { ...files[1], path: 'app.js' }] } }, /starting with \//],
+    [{ site: { entry: '/', files: Array.from({ length: LIMITS.siteFiles + 1 }, (_, i) => ({ path: `/${i}`, key: i.toString(16).padStart(32, '0'), type: 'x', size: 1 })) } }, /site.files/],
   ]) assert.throws(() => cleanManifest(manifest(over)), why);
 });
 
-test('the files sent must be exactly the manifest\'s, each within its limit', () => {
-  const m = cleanManifest(manifest());
-  const names = expectedFiles(m);
-  assert.deepStrictEqual(names, ['code.tar.gz', 'site.mp4', 'section-0.jpg', 'section-0.mp4', 'section-1.jpg']);
-  const files = names.map((name) => ({ name, size: 10 }));
-  assert.deepStrictEqual(cleanFiles(m, files), files);
-  assert.throws(() => cleanFiles(m, files.slice(1)), /exactly/);
-  assert.throws(() => cleanFiles(m, [...files, { name: 'x.html', size: 1 }]), /exactly/);
-  assert.throws(() => cleanFiles(m, [...files.slice(1), { name: 'section-0.jpg', size: 1 }]), /exactly/);
-  assert.throws(() => cleanFiles(m, files.map((f) => (f.name === 'section-0.jpg' ? { ...f, size: LIMITS.bytes.jpg + 1 } : f))), /limit/);
-  assert.throws(() => cleanFiles(m, files.map((f) => ({ ...f, size: 0 }))), /at least 1/);
+test('the files sent must be exactly the manifest\'s, each within its limit and size', () => {
+  const { manifest: m, site } = cleanManifest(manifest());
+  const names = expectedFiles(m, site).map((f) => f.name);
+  assert.deepStrictEqual(names, ['code.tar.gz', 'code.json', 'section-0.jpg', 'section-1.jpg', `site/${k('a')}`, `site/${k('b')}`]);
+  const files = names.map((name) => ({ name, size: name === `site/${k('a')}` ? 10 : name === `site/${k('b')}` ? 20 : 5 }));
+  assert.deepStrictEqual(cleanFiles(m, site, files), files);
+  assert.throws(() => cleanFiles(m, site, files.slice(1)), /exactly/);
+  assert.throws(() => cleanFiles(m, site, [...files, { name: 'x.html', size: 1 }]), /exactly/);
+  assert.throws(() => cleanFiles(m, site, files.map((f) => (f.name === 'section-0.jpg' ? { ...f, size: LIMITS.bytes.jpg + 1 } : f))), /limit/);
+  assert.throws(() => cleanFiles(m, site, files.map((f) => (f.name === `site/${k('b')}` ? { ...f, size: 21 } : f))), /as the manifest says/);
+});
+
+test('a sandbox address names its share, and a preview of a hidden one carries its signature', async () => {
+  const sandbox = 'https://*.preview.example';
+  assert.deepStrictEqual(sandboxLabel('abc123abc123.preview.example', sandbox), { id: 'abc123abc123', sig: null });
+  assert.deepStrictEqual(sandboxLabel('p-abc123abc123-0123456789abcdef.preview.example', sandbox), { id: 'abc123abc123', sig: '0123456789abcdef' });
+  assert.strictEqual(sandboxLabel('preview.example', sandbox), null);
+  assert.strictEqual(sandboxLabel('gallery.example', sandbox), null);
+  assert.strictEqual(sandboxLabel('x.abc123abc123.preview.example', sandbox), null);
+  assert.strictEqual(sandboxLabel('abc123abc123.preview.example', undefined), null);
+  assert.deepStrictEqual(sandboxLabel('abc123abc123.localhost', 'http://*.localhost:8787'), { id: 'abc123abc123', sig: null });
+  assert.strictEqual(sandboxUrl('http://*.localhost:8787', 'abc123abc123', '/a?b'), 'http://abc123abc123.localhost:8787/a?b');
+  assert.match(await keyOf('/app.js?v=1'), /^[a-f0-9]{32}$/);
+  assert.notStrictEqual(await keyOf('/a'), await keyOf('/b'));
 });
 
 test('a byte range is read as browsers send it', () => {

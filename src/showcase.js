@@ -197,4 +197,4 @@ async function showcase(urls, { labels, viewport = 'desktop', steps = DEFAULT_ST
   }
 }
 
-module.exports = { showcase, record, ffmpeg, framesAt, concatList, scrollSteps, parseSteps, gridOf, cells, DEFAULT_STEPS };
+module.exports = { showcase, framesAt, concatList, scrollSteps, parseSteps, gridOf, cells, DEFAULT_STEPS };

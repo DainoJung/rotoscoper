@@ -5,8 +5,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { pathToFileURL } = require('url');
-const { buildPack, upload, codeFiles, packCode, isSecret, LIMITS } = require('../src/share.js');
+const http = require('http');
+const { buildPack, upload, codeFiles, packCode, sourceIndex, isSecret, keyOf, LIMITS } = require('../src/share.js');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'roto-share-test-'));
 const write = (root, rel, body = 'x') => {
@@ -49,43 +49,88 @@ test('the code pack holds exactly the listed files and refuses one over the limi
   }
 });
 
-test('a pack is made from the running rebuild and sent in order with its token', async () => {
+test('the source index holds text files and leaves out binary and large ones', () => {
+  const dir = tmp();
+  write(dir, 'a.js', 'export const a = 1;');
+  write(dir, 'img.png', Buffer.from([137, 80, 78, 71, 0, 1, 2]));
+  write(dir, 'big.txt', 'x'.repeat(LIMITS.source + 1));
+  assert.deepStrictEqual(sourceIndex(dir, ['a.js', 'big.txt', 'img.png']).files, [
+    { path: 'a.js', size: 19, text: 'export const a = 1;' },
+    { path: 'big.txt', size: LIMITS.source + 1, text: null },
+    { path: 'img.png', size: 7, text: null },
+  ]);
+});
+
+test('a pack holds the running page as the browser got it, and is sent with its token', async () => {
   const dir = tmp();
   write(dir, 'index.html');
   const out = path.join(tmp(), 'pack');
   write(out, 'stray.txt');
-  await assert.rejects(buildPack({ dir, original: 'https://example.com', rebuild: 'about:blank', out }), /already holds other files/);
+  await assert.rejects(buildPack({ dir, original: 'https://example.com', rebuild: 'http://localhost:1/', out }), /already holds other files/);
   fs.rmSync(out, { recursive: true });
-  await assert.rejects(buildPack({ dir, original: 'ftp://example.com', rebuild: 'about:blank', out }), /http\(s\)/);
+  await assert.rejects(buildPack({ dir, original: 'ftp://example.com', rebuild: 'http://localhost:1/', out }), /http\(s\)/);
+  await assert.rejects(buildPack({ dir, original: 'https://example.com', rebuild: 'file:///x.html', out }), /--rebuild/);
 
-  write(out, 'section-0.jpg');
-  write(out, 'code.tar.gz.list');
-  const rebuild = `${pathToFileURL(path.join(__dirname, 'fixtures/page.html')).href}?smooth`;
-  const manifest = await buildPack({ dir, original: 'https://www.example.com/', rebuild, out, settleMs: 200, version: '9.9.9' });
-  assert.strictEqual(manifest.original, 'https://www.example.com/');
-  assert.strictEqual(manifest.code.files, 1);
-  assert.ok(manifest.sections.length >= 1);
-  manifest.sections.forEach((s, i) => {
-    assert.strictEqual(s.shot, `section-${i}.jpg`);
-    assert.ok(fs.statSync(path.join(out, s.shot)).size > 0);
-    if (s.clip) assert.ok(fs.statSync(path.join(out, s.clip)).size > 0);
+  const server = http.createServer((req, res) => {
+    const name = decodeURIComponent(req.url.split('?')[0]);
+    if (name === '/style.css') {
+      const sheet = req.headers['sec-fetch-dest'] === 'style';
+      res.writeHead(200, { 'content-type': sheet ? 'text/css' : 'text/javascript', 'cache-control': 'no-cache' });
+      return res.end(sheet ? `body{background:url(http://localhost:${server.address().port}/photo.svg)}` : 'export default 1');
+    }
+    const file = path.join(__dirname, 'fixtures', name === '/' ? 'page.html' : name);
+    if (!fs.existsSync(file)) return res.writeHead(404).end();
+    let body = fs.readFileSync(file);
+    if (name === '/') body = Buffer.from(body.toString().replace('<title>', '<link rel="stylesheet" href="/style.css"><script type="module">import "/style.css";</script><title>'));
+    res.writeHead(200, { 'content-type': { '.html': 'text/html', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }[path.extname(file) || '.html'] || 'text/html' });
+    res.end(body);
   });
-  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8')), manifest);
+  await new Promise((r) => server.listen(0, r));
+  try {
+    write(out, 'section-0.jpg');
+    write(out, 'site/abc');
+    const rebuild = `http://localhost:${server.address().port}/?smooth`;
+    const manifest = await buildPack({ dir, original: 'https://www.example.com/', rebuild, out, settleMs: 200, version: '9.9.9' });
+    assert.strictEqual(manifest.format, 2);
+    assert.strictEqual(manifest.code.files, 1);
+    assert.strictEqual(manifest.site.entry, '/?smooth');
+    const byPath = new Map(manifest.site.files.map((f) => [f.path, f]));
+    assert.strictEqual(byPath.get('/?smooth').type, 'text/html');
+    assert.strictEqual(byPath.get('/style.css').type, 'text/javascript');
+    assert.strictEqual(byPath.get('/style.css style').type, 'text/css');
+    const sheet = fs.readFileSync(path.join(out, 'site', byPath.get('/style.css style').key), 'utf8');
+    assert.strictEqual(sheet, 'body{background:url(/photo.svg)}', 'the local address is taken out');
+    manifest.site.files.forEach((f) => {
+      assert.strictEqual(f.key, keyOf(f.path));
+      assert.strictEqual(fs.statSync(path.join(out, 'site', f.key)).size, f.size);
+    });
+    manifest.sections.forEach((s, i) => {
+      assert.strictEqual(s.shot, `section-${i}.jpg`);
+      assert.ok(fs.statSync(path.join(out, s.shot)).size > 0);
+    });
+    assert.ok(JSON.parse(fs.readFileSync(path.join(out, 'code.json'), 'utf8')).files.some((f) => f.path === 'index.html'));
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8')), manifest);
 
-  const calls = [];
-  const fetchImpl = async (url, init) => {
-    calls.push({ path: new URL(url).pathname, method: init.method, auth: (init.headers || {}).authorization || null, body: init.body });
-    const reply = calls.length === 1 ? { id: 'abc123abc123', token: 'secret-token' } : { ok: true };
-    return new Response(JSON.stringify(reply), { status: calls.length === 1 ? 201 : 200 });
-  };
-  const sent = await upload(out, { endpoint: 'https://gallery.test/', fetchImpl });
-  assert.deepStrictEqual(sent, { id: 'abc123abc123', url: 'https://gallery.test/s/abc123abc123' });
-  const declared = JSON.parse(calls[0].body);
-  assert.deepStrictEqual(declared.manifest, manifest);
-  assert.deepStrictEqual(calls.slice(1, -1).map((c) => c.path.split('/').pop()), declared.files.map((f) => f.name));
-  assert.ok(calls.slice(1).every((c) => c.auth === 'Bearer secret-token'));
-  assert.deepStrictEqual(calls.at(-1), { path: '/api/shares/abc123abc123/finish', method: 'POST', auth: 'Bearer secret-token', body: undefined });
+    const calls = [];
+    const fetchImpl = async (url, init) => {
+      calls.push({ path: new URL(url).pathname, method: init.method, headers: init.headers || {}, body: init.body });
+      const reply = calls.length === 1 ? { id: 'abc123abc123', token: 'secret-token' } : { ok: true };
+      return new Response(JSON.stringify(reply), { status: calls.length === 1 ? 201 : 200 });
+    };
+    const sent = await upload(out, { endpoint: 'https://gallery.test/', fetchImpl });
+    assert.deepStrictEqual(sent, { id: 'abc123abc123', url: 'https://gallery.test/s/abc123abc123' });
+    const declared = JSON.parse(calls[0].body);
+    assert.deepStrictEqual(declared.manifest, manifest);
+    const puts = calls.slice(1, -1);
+    assert.deepStrictEqual(puts.map((c) => c.path.replace('/api/shares/abc123abc123/files/', '')).sort(), declared.files.map((f) => f.name).sort());
+    assert.ok(calls.slice(1).every((c) => c.headers.authorization === 'Bearer secret-token'));
+    const sheetPut = puts.find((c) => c.path.endsWith(byPath.get('/style.css style').key));
+    assert.strictEqual(sheetPut.headers['content-type'], 'text/css');
+    assert.deepStrictEqual(calls.at(-1).path, '/api/shares/abc123abc123/finish');
 
-  const refusing = async () => new Response('{"error":"at most 10 shares a day from one place"}', { status: 429 });
-  await assert.rejects(upload(out, { endpoint: 'https://gallery.test', fetchImpl: refusing }), /429 .*at most 10 shares/);
+    const refusing = async () => new Response('{"error":"at most 10 shares a day from one place"}', { status: 429 });
+    await assert.rejects(upload(out, { endpoint: 'https://gallery.test', fetchImpl: refusing }), /429 .*at most 10 shares/);
+  } finally {
+    server.close();
+  }
 });

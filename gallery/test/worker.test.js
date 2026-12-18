@@ -4,27 +4,51 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import http from 'node:http';
+import { createHash } from 'node:crypto';
 import { unstable_dev } from 'wrangler';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const PORT = 8799;
+const keyOf = (p) => createHash('sha256').update(p).digest('hex').slice(0, 32);
+
+function onHost(host, p, headers = {}, method = 'GET') {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: PORT, path: p, method, headers: { host: `${host}:${PORT}`, ...headers } }, (res) => {
+      let text = '';
+      res.on('data', (c) => (text += c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
 
 test('a share is uploaded, stays hidden until approved, then shows whole and by section', { timeout: 120000 }, async () => {
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'gallery-state-'));
   const { execFileSync } = await import('node:child_process');
   execFileSync('npx', ['wrangler', 'd1', 'migrations', 'apply', 'rotoscoper-gallery', '--local', '--persist-to', state], { cwd: root, stdio: 'ignore' });
   const worker = await unstable_dev(path.join(root, 'src/index.js'), {
-    config: path.join(root, 'wrangler.jsonc'), persistTo: state, vars: { ADMIN_PASSWORD: 'pw' }, experimental: { disableExperimentalWarning: true }, logLevel: 'none',
+    config: path.join(root, 'wrangler.jsonc'), persistTo: state, port: PORT, vars: { ADMIN_PASSWORD: 'pw', SANDBOX: `http://*.localhost:${PORT}`, GALLERY_ORIGIN: `http://localhost:${PORT}` }, experimental: { disableExperimentalWarning: true }, logLevel: 'none',
   });
   try {
     const base = `http://${worker.address}:${worker.port}`;
     const call = (p, init = {}) => fetch(base + p, { redirect: 'manual', ...init });
-    const manifest = {
-      format: 1, original: 'https://example.com/', title: 'Example', viewport: '1440x900', cli: '0.5.0', video: null,
-      code: { file: 'code.tar.gz', files: 1, bytes: 4 },
-      sections: [{ name: 'Hero <b>', y: 0, h: 900, shot: 'section-0.jpg', clip: null }],
+    const site = {
+      '/': ['text/html', '<html><head><title>x</title></head><body>home</body></html>'],
+      '/app.js?v=1': ['text/javascript', 'console.log(1)'],
+      '/style.css': ['text/javascript', 'export default 1'],
+      '/style.css style': ['text/css', 'body{color:red}'],
     };
-    const body = { 'code.tar.gz': 'code', 'section-0.jpg': 'jpeg-bytes' };
+    const manifest = {
+      format: 2, original: 'https://example.com/', title: 'Example', viewport: '1440x900', cli: '0.5.0',
+      code: { file: 'code.tar.gz', files: 1, bytes: 4 }, source: 'code.json',
+      sections: [{ name: 'Hero <b>', y: 0, h: 900, shot: 'section-0.jpg' }],
+      site: { entry: '/', files: Object.entries(site).map(([p, [type, b]]) => ({ path: p, key: keyOf(p), type, size: b.length })) },
+    };
+    const body = { 'code.tar.gz': 'code', 'code.json': '{"files":[]}', 'section-0.jpg': 'jpeg-bytes', ...Object.fromEntries(Object.entries(site).map(([p, [, b]]) => [`site/${keyOf(p)}`, b])) };
     const files = Object.entries(body).map(([name, b]) => ({ name, size: b.length }));
+    const types = Object.fromEntries(Object.entries(site).map(([p, [type]]) => [`site/${keyOf(p)}`, type]));
 
     const made = await call('/api/shares', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ manifest, files }) });
     assert.strictEqual(made.status, 201);
@@ -34,11 +58,16 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     assert.strictEqual((await call(`/api/shares/${id}/files/code.tar.gz`, { method: 'PUT', headers: { authorization: 'Bearer wrong' }, body: 'code' })).status, 403);
     assert.strictEqual((await call(`/api/shares/${id}/files/code.tar.gz`, { method: 'PUT', headers: auth, body: new TextEncoder().encode('codes') })).status, 400);
     assert.strictEqual((await call(`/api/shares/${id}/finish`, { method: 'POST', headers: auth })).status, 400);
-    for (const [name, b] of Object.entries(body)) { const r = await call(`/api/shares/${id}/files/${name}`, { method: 'PUT', headers: auth, body: new TextEncoder().encode(b) }); assert.strictEqual(r.status, 200, await r.text()); }
+    for (const [name, b] of Object.entries(body)) {
+      const r = await call(`/api/shares/${id}/files/${name}`, { method: 'PUT', headers: { ...auth, 'content-type': types[name] || 'application/octet-stream' }, body: new TextEncoder().encode(b) });
+      assert.strictEqual(r.status, 200, await r.text());
+    }
     assert.strictEqual((await call(`/api/shares/${id}/finish`, { method: 'POST', headers: auth })).status, 200);
     assert.strictEqual((await call(`/api/shares/${id}/files/code.tar.gz`, { method: 'PUT', headers: auth, body: 'code' })).status, 409);
 
     assert.strictEqual((await call(`/s/${id}`)).status, 404);
+    assert.strictEqual((await onHost(`${id}.localhost`, '/')).status, 404);
+    assert.strictEqual((await onHost(`p-${id}-0000000000000000.localhost`, '/')).status, 404);
     assert.strictEqual((await call(`/f/${id}/code.tar.gz`)).status, 404);
     assert.ok(!(await (await call('/')).text()).includes(id));
     const toLogin = await call('/admin');
@@ -59,6 +88,11 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     const admin = { cookie };
     assert.strictEqual((await call('/admin', { headers: { cookie: cookie.replace(/.$/, (c) => (c === '0' ? '1' : '0')) } })).status, 303);
     assert.ok((await (await call('/admin', { headers: admin })).text()).includes(`/admin/s/${id}`));
+    const review = await (await call(`/admin/s/${id}`, { headers: admin })).text();
+    const preview = /data-live="http:\/\/(p-[a-z0-9]{12}-[a-f0-9]{16})\.localhost/.exec(review)[1];
+    const hidden = await onHost(`${preview}.localhost`, '/');
+    assert.strictEqual(hidden.status, 200);
+    assert.match(hidden.headers['cache-control'], /no-store/);
     const approve = (origin) => call(`/admin/shares/${id}`, { method: 'POST', headers: { ...admin, origin }, body: new URLSearchParams({ action: 'approve', back: '/admin' }) });
     assert.strictEqual((await approve('https://evil.test')).status, 403);
     const approved = await approve(base);
@@ -73,6 +107,22 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     assert.match(code.headers.get('content-disposition'), /example\.com-rotoscoper\.tar\.gz/);
     assert.strictEqual(await code.text(), 'code');
     assert.strictEqual(await (await call(`/f/${id}/section-0.jpg`, { headers: { range: 'bytes=0-3' } })).text(), 'jpeg');
+
+    const live = await onHost(`${id}.localhost`, '/');
+    assert.strictEqual(live.status, 200);
+    assert.match(live.text, /<head><script>addEventListener\('message'/);
+    assert.match(live.text, /home/);
+    assert.match(live.headers['content-security-policy'], /form-action 'none'; frame-ancestors 'self' http:\/\/localhost:8799/);
+    assert.strictEqual((await onHost(`${id}.localhost`, '/app.js?v=1')).text, 'console.log(1)');
+    assert.strictEqual((await onHost(`${id}.localhost`, '/app.js?v=2')).status, 404);
+    assert.strictEqual((await onHost(`${id}.localhost`, '/style.css')).text, 'export default 1');
+    const sheet = await onHost(`${id}.localhost`, '/style.css', { 'sec-fetch-dest': 'style' });
+    assert.strictEqual(sheet.text, 'body{color:red}');
+    assert.strictEqual(sheet.headers['content-type'], 'text/css');
+    assert.match((await onHost(`${id}.localhost`, '/about', { accept: 'text/html' })).text, /home/);
+    assert.strictEqual((await onHost(`${id}.localhost`, '/missing.js')).status, 404);
+    assert.strictEqual((await onHost(`${id}.localhost`, '/', {}, 'POST')).status, 405);
+    assert.match(await (await call(`/s/${id}`)).text(), new RegExp(`data-live="http://${id}\\.localhost:8799/"`));
 
     assert.strictEqual((await call('/api/reports', { method: 'POST', body: new URLSearchParams({ id, reason: 'I own this' }) })).status, 200);
     assert.ok((await (await call('/admin', { headers: admin })).text()).includes('I own this'));

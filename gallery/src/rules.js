@@ -1,8 +1,9 @@
 export const LIMITS = {
   sections: 30,
+  siteFiles: 3000,
   perIpPerDay: 10,
   perDay: 300,
-  bytes: { jpg: 5 * 2 ** 20, clip: 15 * 2 ** 20, site: 40 * 2 ** 20, code: 60 * 2 ** 20, total: 150 * 2 ** 20 },
+  bytes: { jpg: 5 * 2 ** 20, source: 10 * 2 ** 20, code: 60 * 2 ** 20, site: 25 * 2 ** 20, total: 200 * 2 ** 20 },
 };
 
 export class Refused extends Error {
@@ -25,7 +26,7 @@ export function domainOf(url) {
 
 export function cleanManifest(m) {
   if (!m || typeof m !== 'object') refuse('manifest is missing');
-  if (m.format !== 1) refuse('manifest format must be 1: update rotoscoper');
+  if (m.format !== 2) refuse('manifest format must be 2: update rotoscoper');
   const original = text(m.original, 'original', 2000);
   let url;
   try {
@@ -36,54 +37,88 @@ export function cleanManifest(m) {
   if (!/^https?:$/.test(url.protocol) || /^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(url.hostname)) refuse("original must be the public site's http(s) address");
   if (!/^\d{3,4}x\d{3,4}$/.test(m.viewport || '')) refuse('viewport must be WIDTHxHEIGHT');
   if (!Array.isArray(m.sections) || !m.sections.length || m.sections.length > LIMITS.sections) refuse(`sections must list 1 to ${LIMITS.sections} sections`);
-  const video = m.video === null || m.video === undefined ? null : m.video === 'site.mp4' ? 'site.mp4' : refuse('video must be site.mp4');
   const sections = m.sections.map((s, i) => {
     if (!s || s.shot !== `section-${i}.jpg`) refuse(`section ${i} must have the shot section-${i}.jpg`);
-    const clip = s.clip === null || s.clip === undefined ? null : s.clip === `section-${i}.mp4` ? s.clip : refuse(`section ${i}'s clip must be section-${i}.mp4`);
-    return { name: text(s.name || `section ${i + 1}`, 'section name', 60), y: int(s.y, 'section y'), h: int(s.h, 'section height', 1), shot: s.shot, clip };
+    return { name: text(s.name || `section ${i + 1}`, 'section name', 60), y: int(s.y, 'section y'), h: int(s.h, 'section height', 1), shot: s.shot };
   });
   const code = m.code || {};
   if (code.file !== 'code.tar.gz') refuse('code.file must be code.tar.gz');
+  if (m.source !== 'code.json') refuse('source must be code.json');
+  const site = m.site || {};
+  if (!Array.isArray(site.files) || !site.files.length || site.files.length > LIMITS.siteFiles) refuse(`site.files must list 1 to ${LIMITS.siteFiles} files`);
+  const keys = new Set();
+  const paths = new Set();
+  const files = site.files.map((f) => {
+    if (!f || typeof f.path !== 'string' || !f.path.startsWith('/') || f.path.length > 2048) refuse('each site file needs a path starting with /');
+    if (!/^[a-f0-9]{32}$/.test(f.key || '') || keys.has(f.key) || paths.has(f.path)) refuse(`site file ${f.path} needs its own 32-character key`);
+    keys.add(f.key);
+    paths.add(f.path);
+    return { path: f.path, key: f.key, type: text(f.type || 'application/octet-stream', 'site file type', 200), size: int(f.size, 'site file size') };
+  });
+  if (typeof site.entry !== 'string' || !paths.has(site.entry)) refuse('site.entry must be one of the site files');
   return {
-    format: 1,
-    original: url.href,
-    title: text(m.title || '', 'title', 120),
-    viewport: m.viewport,
-    cli: m.cli === null || m.cli === undefined ? null : text(m.cli, 'cli', 20),
-    video,
-    code: { file: 'code.tar.gz', files: int(code.files, 'code.files', 1), bytes: int(code.bytes, 'code.bytes') },
-    sections,
+    manifest: {
+      format: 2,
+      original: url.href,
+      title: text(m.title || '', 'title', 120),
+      viewport: m.viewport,
+      cli: m.cli === null || m.cli === undefined ? null : text(m.cli, 'cli', 20),
+      code: { file: 'code.tar.gz', files: int(code.files, 'code.files', 1), bytes: int(code.bytes, 'code.bytes') },
+      source: 'code.json',
+      sections,
+      entry: site.entry,
+    },
+    site: files,
   };
 }
 
-export function expectedFiles(manifest) {
-  return ['code.tar.gz', ...(manifest.video ? [manifest.video] : []), ...manifest.sections.flatMap((s) => [s.shot, s.clip].filter(Boolean))];
+export function expectedFiles(manifest, site) {
+  return [
+    { name: 'code.tar.gz', max: LIMITS.bytes.code },
+    { name: 'code.json', max: LIMITS.bytes.source },
+    ...manifest.sections.map((s) => ({ name: s.shot, max: LIMITS.bytes.jpg })),
+    ...site.map((f) => ({ name: `site/${f.key}`, max: LIMITS.bytes.site, size: f.size })),
+  ];
 }
 
-export function limitOf(name) {
-  if (name === 'code.tar.gz') return LIMITS.bytes.code;
-  if (name === 'site.mp4') return LIMITS.bytes.site;
-  return name.endsWith('.jpg') ? LIMITS.bytes.jpg : LIMITS.bytes.clip;
-}
-
-export function cleanFiles(manifest, files) {
+export function cleanFiles(manifest, site, files) {
   if (!Array.isArray(files)) refuse('files must be a list');
-  const want = expectedFiles(manifest);
+  const want = expectedFiles(manifest, site);
   const given = new Map(files.map((f) => [f && f.name, f && f.size]));
-  if (given.size !== files.length || given.size !== want.length || want.some((n) => !given.has(n))) refuse(`files must be exactly: ${want.join(', ')}`);
-  const out = want.map((name) => {
-    const size = int(given.get(name), `${name}'s size`, 1);
-    if (size > limitOf(name)) refuse(`${name} is over its ${Math.round(limitOf(name) / 2 ** 20)} MB limit`);
-    return { name, size };
+  if (given.size !== files.length || given.size !== want.length || want.some((w) => !given.has(w.name))) refuse('files must be exactly the code, the sources, the section shots and the site files the manifest names');
+  const out = want.map((w) => {
+    const size = int(given.get(w.name), `${w.name}'s size`, w.name.startsWith('site/') ? 0 : 1);
+    if (size > w.max) refuse(`${w.name} is over its ${Math.round(w.max / 2 ** 20)} MB limit`);
+    if (w.size !== undefined && size !== w.size) refuse(`${w.name} must be ${w.size} bytes, as the manifest says`);
+    return { name: w.name, size };
   });
   if (out.reduce((n, f) => n + f.size, 0) > LIMITS.bytes.total) refuse(`the pack is over ${LIMITS.bytes.total / 2 ** 20} MB`);
   return out;
 }
 
-export function contentType(name) {
+export function contentType(name, site) {
+  if (name.startsWith('site/')) return (site.find((f) => `site/${f.key}` === name) || {}).type || 'application/octet-stream';
   if (name.endsWith('.jpg')) return 'image/jpeg';
-  if (name.endsWith('.mp4')) return 'video/mp4';
+  if (name.endsWith('.json')) return 'application/json';
   return 'application/gzip';
+}
+
+export async function keyOf(path) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(path));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+}
+
+export function sandboxLabel(hostname, sandbox) {
+  if (!sandbox) return null;
+  const host = new URL(sandbox.replace('*', 'x')).hostname.slice(2);
+  if (!hostname.endsWith(`.${host}`)) return null;
+  const m = /^(?:p-([a-z0-9]{12})-([a-f0-9]{16})|([a-z0-9]{12}))$/.exec(hostname.slice(0, -host.length - 1));
+  if (!m) return null;
+  return m[3] ? { id: m[3], sig: null } : { id: m[1], sig: m[2] };
+}
+
+export function sandboxUrl(sandbox, label, path = '/') {
+  return sandbox.replace('*', label) + path;
 }
 
 export function esc(v) {

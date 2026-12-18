@@ -30,7 +30,7 @@ The CLI sends anonymous usage data (the command, the sites' domains, bench score
 | `roto capture <url> --out shot.png [--full \| --section <css>]` | Reference screenshots |
 | `roto showcase <original> <rebuild> --out showcase.mp4` | Both pages recorded side by side with the same load, scrolls and hovers (`--steps`), as MP4 or GIF |
 | `roto assets <url>` | The page's images (largest size offered), fonts and videos downloaded, each mapped to where and how the page uses it |
-| `roto share <folder> --url <original> --rebuild <local-url>` | The finished rebuild sent to the public gallery: section screenshots and clips, a page video, the code |
+| `roto share <folder> --url <original> --rebuild <local-url>` | The finished rebuild sent to the public gallery: a copy of the running page to view live, section screenshots, the code |
 
 Browser commands take `--viewport desktop|tablet|phone|WxH` (1440×900, 810×1080, 390×844) and `--wait <ms>`. `roto <command> --help` lists every option.
 
@@ -67,4 +67,4 @@ When a number will not converge, read [references/pitfalls.md](references/pitfal
 
 End with a table per page (original vs rebuild), what could not be matched and why, and every value chosen without a source. Record `roto showcase <original> <local> --out spec/showcase.mp4` for the home page so the user can see the match, and give its path.
 
-Then offer once to share the rebuild in the rotoscoper gallery, where others can see it whole and by section and download its code. Say what is sent (the screenshots, the clips, the code without `.env` files and keys) and that it goes public after review. Run `roto share <folder> --url <original> --rebuild <local-url> --yes` only after the user says yes; never share on your own.
+Then offer once to share the rebuild in the rotoscoper gallery, where others can run it live, whole and by section, and read its code. Say what is sent (a copy of the running page, section screenshots, the code without `.env` files and keys) and that it goes public after review. Run `roto share <folder> --url <original> --rebuild <local-url> --yes` only after the user says yes; never share on your own.

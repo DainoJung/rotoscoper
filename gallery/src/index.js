@@ -1,4 +1,4 @@
-import { LIMITS, Refused, cleanManifest, cleanFiles, contentType, domainOf, parseRange, sameText } from './rules.js';
+import { LIMITS, Refused, cleanManifest, cleanFiles, contentType, domainOf, keyOf, parseRange, sameText, sandboxLabel, sandboxUrl } from './rules.js';
 import { sitesPage, sectionsPage, sitePage, adminPage, loginPage, messagePage } from './pages.js';
 
 const DAY = 24 * 3600 * 1000;
@@ -19,7 +19,23 @@ const parse = (row) => row && { ...row, manifest: JSON.parse(row.manifest), file
 
 async function getShare(env, id) {
   if (!/^[a-z0-9]{12}$/.test(id)) return null;
-  return parse(await env.DB.prepare('SELECT * FROM shares WHERE id = ?').bind(id).first());
+  return parse(await env.DB.prepare('SELECT id, status, created_at, reviewed_at, ip_hash, token_hash, domain, manifest, files FROM shares WHERE id = ?').bind(id).first());
+}
+
+async function siteOf(env, id) {
+  const row = await env.DB.prepare('SELECT site FROM shares WHERE id = ?').bind(id).first();
+  return row ? JSON.parse(row.site) : [];
+}
+
+async function listAll(env, prefix) {
+  const out = [];
+  let cursor;
+  do {
+    const page = await env.FILES.list({ prefix, cursor });
+    out.push(...page.objects);
+    cursor = page.truncated ? page.cursor : null;
+  } while (cursor);
+  return out;
 }
 
 async function bearer(req, env, id) {
@@ -34,8 +50,8 @@ async function bearer(req, env, id) {
 async function createShare(req, env) {
   const body = await req.json().catch(() => null);
   if (!body) throw new Refused(400, 'send JSON: { manifest, files }');
-  const manifest = cleanManifest(body.manifest);
-  const files = cleanFiles(manifest, body.files);
+  const { manifest, site } = cleanManifest(body.manifest);
+  const files = cleanFiles(manifest, site, body.files);
   const now = Date.now();
   const ip = await ipHash(req, env);
   const mine = await env.DB.prepare('SELECT COUNT(*) AS n FROM shares WHERE ip_hash = ? AND created_at > ?').bind(ip, now - DAY).first();
@@ -44,19 +60,20 @@ async function createShare(req, env) {
   if (all.n >= LIMITS.perDay) throw new Refused(429, 'the gallery is taking no more shares today: try tomorrow');
   const id = randomHex(6);
   const token = randomHex(24);
-  await env.DB.prepare('INSERT INTO shares (id, status, created_at, ip_hash, token_hash, domain, manifest, files) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, 'uploading', now, ip, await sha256(token), domainOf(manifest.original), JSON.stringify(manifest), JSON.stringify(files)).run();
+  await env.DB.prepare('INSERT INTO shares (id, status, created_at, ip_hash, token_hash, domain, manifest, files, site) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, 'uploading', now, ip, await sha256(token), domainOf(manifest.original), JSON.stringify(manifest), JSON.stringify(files.filter((f) => !f.name.startsWith('site/'))), JSON.stringify(site)).run();
   return json({ id, token }, 201);
 }
 
 async function putFile(req, env, id, name) {
   const share = await bearer(req, env, id);
-  const file = share.files.find((f) => f.name === name);
+  const site = name.startsWith('site/') ? await siteOf(env, id) : [];
+  const file = name.startsWith('site/') ? site.map((f) => ({ name: `site/${f.key}`, size: f.size })).find((f) => f.name === name) : share.files.find((f) => f.name === name);
   if (!file) throw new Refused(404, `${name} is not in this share`);
   if (!req.headers.has('content-length')) throw new Refused(411, 'send the file with its Content-Length');
   const length = Number(req.headers.get('content-length'));
   if (length !== file.size) throw new Refused(400, `${name} must be ${file.size} bytes, as declared`);
-  const stored = await env.FILES.put(`shares/${id}/${name}`, req.body, { httpMetadata: { contentType: contentType(name) } });
+  const stored = await env.FILES.put(`shares/${id}/${name}`, req.body, { httpMetadata: { contentType: contentType(name, site) } });
   if (stored.size !== file.size) {
     await env.FILES.delete(`shares/${id}/${name}`);
     throw new Refused(400, `${name} arrived with ${stored.size} bytes, not ${file.size}`);
@@ -66,10 +83,10 @@ async function putFile(req, env, id, name) {
 
 async function finish(req, env, id) {
   const share = await bearer(req, env, id);
-  const listed = await env.FILES.list({ prefix: `shares/${id}/` });
-  const have = new Map(listed.objects.map((o) => [o.key.slice(`shares/${id}/`.length), o.size]));
-  const missing = share.files.filter((f) => have.get(f.name) !== f.size).map((f) => f.name);
-  if (missing.length) throw new Refused(400, `still missing: ${missing.join(', ')}`);
+  const have = new Map((await listAll(env, `shares/${id}/`)).map((o) => [o.key.slice(`shares/${id}/`.length), o.size]));
+  const want = [...share.files, ...(await siteOf(env, id)).map((f) => ({ name: `site/${f.key}`, size: f.size }))];
+  const missing = want.filter((f) => have.get(f.name) !== f.size).map((f) => f.name);
+  if (missing.length) throw new Refused(400, `still missing ${missing.length} files: ${missing.slice(0, 10).join(', ')}`);
   await env.DB.prepare("UPDATE shares SET status = 'pending' WHERE id = ?").bind(id).run();
   return json({ id, status: 'pending' });
 }
@@ -163,9 +180,48 @@ async function login(req, env, url) {
   return redirect('/admin', await session(env, url));
 }
 
+const previewSig = async (env, id) => (await sign(env.ADMIN_PASSWORD || '', `preview:${id}`)).slice(0, 16);
+
+async function liveUrl(env, share) {
+  if (!env.SANDBOX || !share.manifest.entry) return null;
+  const label = share.status === 'approved' ? share.id : `p-${share.id}-${await previewSig(env, share.id)}`;
+  return sandboxUrl(env.SANDBOX, label, share.manifest.entry);
+}
+
+const bridge = (gallery) => `<script>addEventListener('message',function(e){if(e.origin!==${JSON.stringify(gallery)})return;var y=e.data&&e.data.rotoScroll;if(typeof y!=='number')return;var go=function(){scrollTo({top:y,behavior:'instant'})};go();setTimeout(go,250);setTimeout(go,900)});</script>`;
+
+async function sandbox(req, env, label, url) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('This preview has no server.', { status: 405 });
+  const share = await getShare(env, label.id);
+  const open = share && (share.status === 'approved' || (label.sig && env.ADMIN_PASSWORD && share.status !== 'uploading' && sameText(label.sig, await previewSig(env, label.id))));
+  if (!open) return new Response('not found', { status: 404 });
+  const find = (p) => keyOf(p).then((k) => env.FILES.get(`shares/${label.id}/site/${k}`));
+  const asked = url.pathname + url.search;
+  let obj = req.headers.get('sec-fetch-dest') === 'style' ? await find(`${asked} style`) : null;
+  if (!obj) obj = await find(asked);
+  if (!obj && url.search) obj = await find(url.pathname);
+  if (!obj && (req.headers.get('accept') || '').includes('text/html')) obj = await find(share.manifest.entry);
+  if (!obj) return new Response('not found', { status: 404 });
+  const type = (obj.httpMetadata && obj.httpMetadata.contentType) || 'application/octet-stream';
+  const headers = {
+    'content-type': type,
+    'content-security-policy': `form-action 'none'; frame-ancestors 'self' ${env.GALLERY_ORIGIN || ''}`.trim(),
+    'x-robots-tag': 'noindex',
+    'referrer-policy': 'no-referrer',
+    'cache-control': share.status === 'approved' ? 'public, max-age=3600' : 'private, no-store',
+  };
+  if (type.startsWith('text/html')) {
+    const page = await obj.text();
+    const script = bridge(env.GALLERY_ORIGIN || '');
+    const out = /<head[^>]*>/i.test(page) ? page.replace(/<head[^>]*>/i, (m) => m + script) : script + page;
+    return new Response(req.method === 'HEAD' ? null : out, { headers: { ...headers, 'content-type': type.includes('charset') ? type : `${type}; charset=utf-8` } });
+  }
+  return new Response(req.method === 'HEAD' ? null : obj.body, { headers });
+}
+
 async function removeShare(env, id) {
-  const listed = await env.FILES.list({ prefix: `shares/${id}/` });
-  if (listed.objects.length) await env.FILES.delete(listed.objects.map((o) => o.key));
+  const keys = (await listAll(env, `shares/${id}/`)).map((o) => o.key);
+  for (let i = 0; i < keys.length; i += 1000) await env.FILES.delete(keys.slice(i, i + 1000));
   await env.DB.prepare('DELETE FROM shares WHERE id = ?').bind(id).run();
 }
 
@@ -189,7 +245,7 @@ async function adminRoute(req, env, url, parts) {
   }
   if (req.method === 'GET' && kind === 's') {
     const share = await getShare(env, id);
-    return share ? html(sitePage(share, { files: `/admin/f/${id}`, admin: true }), 200, { 'cache-control': 'no-store' }) : new Response('not found', { status: 404 });
+    return share ? html(sitePage(share, { files: `/admin/f/${id}`, admin: true, live: await liveUrl(env, share) }), 200, { 'cache-control': 'no-store' }) : new Response('not found', { status: 404 });
   }
   if (req.method === 'GET' && kind === 'f') return serveFile(req, env, await getShare(env, id), name);
   if (req.method === 'POST' && kind === 'shares') {
@@ -217,12 +273,14 @@ async function adminRoute(req, env, url, parts) {
 
 async function route(req, env) {
   const url = new URL(req.url);
+  const label = sandboxLabel(url.hostname, env.SANDBOX);
+  if (label) return sandbox(req, env, label, url);
   const parts = url.pathname.split('/').filter(Boolean);
   const page = Math.max(1, Math.min(1000, parseInt(url.searchParams.get('page') || '1', 10) || 1));
   if (parts[0] === 'admin') return adminRoute(req, env, url, ['', ...parts]);
   if (parts[0] === 'api') {
     if (req.method === 'POST' && parts[1] === 'shares' && parts.length === 2) return createShare(req, env);
-    if (req.method === 'PUT' && parts[1] === 'shares' && parts[3] === 'files' && parts.length === 5) return putFile(req, env, parts[2], parts[4]);
+    if (req.method === 'PUT' && parts[1] === 'shares' && parts[3] === 'files' && (parts.length === 5 || (parts.length === 6 && parts[4] === 'site'))) return putFile(req, env, parts[2], parts.slice(4).join('/'));
     if (req.method === 'POST' && parts[1] === 'shares' && parts[3] === 'finish') return finish(req, env, parts[2]);
     if (req.method === 'POST' && parts[1] === 'reports') return report(req, env);
     return json({ error: 'not found' }, 404);
@@ -240,7 +298,7 @@ async function route(req, env) {
   if (parts[0] === 's' && parts.length === 2) {
     const share = await getShare(env, parts[1]);
     if (!share || share.status !== 'approved') return html(messagePage('Not here', 'This page is not public, or it was taken down.'), 404);
-    return html(sitePage(share, { files: `/f/${share.id}` }));
+    return html(sitePage(share, { files: `/f/${share.id}`, live: await liveUrl(env, share) }));
   }
   if (parts[0] === 'f' && parts.length === 3) {
     const share = await getShare(env, parts[1]);
