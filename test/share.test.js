@@ -112,16 +112,20 @@ test('a pack holds the running page as the browser got it, and is sent with its 
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8')), manifest);
 
     const calls = [];
+    let dropped = 0;
     const fetchImpl = async (url, init) => {
+      if (url.endsWith('/files/code.json') && dropped++ === 0) throw new TypeError('fetch failed');
       calls.push({ path: new URL(url).pathname, method: init.method, headers: init.headers || {}, body: init.body });
       const reply = calls.length === 1 ? { id: 'abc123abc123', token: 'secret-token' } : { ok: true };
       return new Response(JSON.stringify(reply), { status: calls.length === 1 ? 201 : 200 });
     };
-    const sent = await upload(out, { endpoint: 'https://gallery.test/', fetchImpl });
+    const sent = await upload(out, { endpoint: 'https://gallery.test/', fetchImpl, waitMs: 0 });
     assert.deepStrictEqual(sent, { id: 'abc123abc123', url: 'https://gallery.test/s/abc123abc123' });
+    assert.strictEqual(dropped, 2);
     const declared = JSON.parse(calls[0].body);
     assert.deepStrictEqual(declared.manifest, manifest);
     const puts = calls.slice(1, -1);
+    assert.strictEqual(puts[0].path, '/api/shares/abc123abc123/files/code.tar.gz');
     assert.deepStrictEqual(puts.map((c) => c.path.replace('/api/shares/abc123abc123/files/', '')).sort(), declared.files.map((f) => f.name).sort());
     assert.ok(calls.slice(1).every((c) => c.headers.authorization === 'Bearer secret-token'));
     const sheetPut = puts.find((c) => c.path.endsWith(byPath.get('/style.css style').key));

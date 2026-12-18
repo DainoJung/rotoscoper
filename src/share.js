@@ -230,12 +230,22 @@ function packFiles(out, manifest) {
 
 const TYPES = { '.jpg': 'image/jpeg', '.json': 'application/json', '.gz': 'application/gzip' };
 
-async function upload(out, { endpoint = process.env.ROTO_GALLERY_URL || GALLERY, fetchImpl = fetch, parallel = 6 } = {}) {
+async function upload(out, { endpoint = process.env.ROTO_GALLERY_URL || GALLERY, fetchImpl = fetch, parallel = 6, tries = 4, waitMs = 1000 } = {}) {
   const manifest = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'));
   const files = packFiles(out, manifest);
   const types = new Map(manifest.site.files.map((f) => [`site/${f.key}`, f.type]));
+  const reach = async (url, init) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await fetchImpl(url, init);
+      } catch (err) {
+        if (attempt >= tries) throw err;
+        await new Promise((r) => setTimeout(r, waitMs * attempt));
+      }
+    }
+  };
   const call = async (url, init) => {
-    const res = await fetchImpl(url, init);
+    const res = await reach(url, init);
     const body = await res.text();
     if (!res.ok) throw new Error(`the gallery refused ${init.method} ${new URL(url).pathname}: ${res.status} ${body.slice(0, 300)}`);
     return body ? JSON.parse(body) : {};
@@ -243,14 +253,16 @@ async function upload(out, { endpoint = process.env.ROTO_GALLERY_URL || GALLERY,
   const base = endpoint.replace(/\/$/, '');
   const made = await call(`${base}/api/shares`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ manifest, files }) });
   const auth = { authorization: `Bearer ${made.token}` };
-  const queue = [...files];
-  const send = async () => {
-    for (let f = queue.shift(); f; f = queue.shift()) {
-      const type = types.get(f.name) || TYPES[path.extname(f.name)] || 'application/octet-stream';
-      await call(`${base}/api/shares/${made.id}/files/${f.name}`, { method: 'PUT', headers: { ...auth, 'content-type': type }, body: fs.readFileSync(path.join(out, f.name)) });
-    }
+  const put = (f) => {
+    const type = types.get(f.name) || TYPES[path.extname(f.name)] || 'application/octet-stream';
+    return call(`${base}/api/shares/${made.id}/files/${f.name}`, { method: 'PUT', headers: { ...auth, 'content-type': type }, body: fs.readFileSync(path.join(out, f.name)) });
   };
-  await Promise.all(Array.from({ length: Math.min(parallel, files.length) }, send));
+  const [code, ...rest] = files;
+  await put(code);
+  const send = async () => {
+    for (let f = rest.shift(); f; f = rest.shift()) await put(f);
+  };
+  await Promise.all(Array.from({ length: Math.min(parallel, rest.length) }, send));
   await call(`${base}/api/shares/${made.id}/finish`, { method: 'POST', headers: auth });
   return { id: made.id, url: `${base}/s/${made.id}` };
 }
