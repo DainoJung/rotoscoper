@@ -144,6 +144,7 @@ What made the difference in practice:
 | `roto bench <sites.json>` | Layout, scroll, timing and hover match for each rebuild, as a table and an image |
 | `roto capture <url> --out shot.png` | Reference screenshots: viewport, full page or one element |
 | `roto assets <url>` | Images (largest size offered), fonts and videos downloaded and mapped to where the page uses them |
+| `roto share <folder> --url <original> --rebuild <local-url>` | Send a finished rebuild to the gallery: each section as a screenshot and a clip, a video of the page, and the code |
 
 Browser commands take `--viewport desktop|tablet|phone|WIDTHxHEIGHT`. Run `roto <command> --help` for every option. `showcase` needs [ffmpeg](https://ffmpeg.org/download.html).
 
@@ -189,6 +190,27 @@ Any agent that reads Agent Skills: Claude Code, Codex, Cursor, Gemini CLI, OpenC
 
 **Can I use it with my own browser session?**
 Every measurement is also a function that takes a Playwright-compatible `page`: `require('rotoscoper')` gives `measure`, `scrollSequence`, `hoverProbe`, `traceMotion` and the rest.
+
+## Gallery
+
+Rebuilds people choose to share are collected in the rotoscoper gallery, where each one can be seen whole or section by section, with its motion, and its code downloaded.
+
+```bash
+npx -y rotoscoper share . --url https://original.example --rebuild http://localhost:5173
+```
+
+It records the running rebuild, packs the code (leaving out `.env` files, keys, `node_modules` and build output), shows what it will send and asks first. A share goes public only after review. Share only what you may share: your own site, a template you're licensed to use, or a site you have permission for. Each page has a link to report it or ask for it to be taken down.
+
+## Telemetry
+
+The CLI sends anonymous usage data so we can see which sites people rebuild and how close the rebuilds get. Each command sends one event:
+
+- the command, whether it worked and how long it took
+- the domains of the sites it was pointed at (`localhost` for anything local), never the full URL
+- for `roto bench`, the scores
+- the rotoscoper version, the Node version and the OS, with a random id for this install
+
+It never sends page content, screenshots, files, paths, code or error messages. A notice is printed on the first run. Turn it off with `roto telemetry off`, or with `ROTO_TELEMETRY=0` or `DO_NOT_TRACK=1` in the environment.
 
 ## Not intended for
 

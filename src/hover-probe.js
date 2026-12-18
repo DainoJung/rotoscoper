@@ -70,6 +70,9 @@ async function hoverProbe(page, { scrollY, x, y, settleMs = 1200, maxNodes = 80,
  * compared by where each change happens. Without a region, the card under
  * the point is found as hoverProbe finds it.
  *
+ * The region is snapshot twice before the hover: what changes between those
+ * two moves on its own (a loop, a marquee) and is not counted as the hover's.
+ *
  * Returns { region, effects: [{ prop, rect, before, after }] }, prop being
  * transform, opacity, background, color, shadow, filter, or presence for an
  * element that appears or goes.
@@ -114,24 +117,33 @@ async function hoverEffects(page, { scrollY, x, y, region = null, settleMs = 120
     return { region, nodes };
   }, [first, region, x, y, minRadius, minWidth, maxNodes]);
 
-  const before = await snap(true);
-  region = before.region;
+  const first = await snap(true);
+  region = first.region;
+  await page.waitForTimeout(settleMs);
+  const before = await snap(false);
   await page.mouse.move(x, y, { steps: 4 });
   await page.waitForTimeout(settleMs);
   const after = await snap(false);
   await page.mouse.move(5, 5);
 
+  const props = ['transform', 'opacity', 'background', 'color', 'shadow', 'filter'];
+  const restless = new Set();
+  for (const [id, b] of Object.entries(before.nodes)) {
+    const f = first.nodes[id];
+    if (!f || f.shown !== b.shown) restless.add(`${id}:presence`);
+    for (const prop of props) if (!f || f[prop] !== b[prop]) restless.add(`${id}:${prop}`);
+  }
   const effects = [];
   for (const [id, a] of Object.entries(after.nodes)) {
     const b = before.nodes[id];
     if (!b && !a.shown) continue;
     if (!b || b.shown !== a.shown) {
-      effects.push({ prop: 'presence', rect: (b && b.shown ? b : a).rect, before: !!(b && b.shown), after: a.shown });
+      if (!restless.has(`${id}:presence`)) effects.push({ prop: 'presence', rect: (b && b.shown ? b : a).rect, before: !!(b && b.shown), after: a.shown });
       continue;
     }
     if (!a.shown) continue;
-    for (const prop of ['transform', 'opacity', 'background', 'color', 'shadow', 'filter']) {
-      if (a[prop] !== b[prop]) effects.push({ prop, rect: b.rect, before: b[prop], after: a[prop] });
+    for (const prop of props) {
+      if (a[prop] !== b[prop] && !restless.has(`${id}:${prop}`)) effects.push({ prop, rect: b.rect, before: b[prop], after: a[prop] });
     }
   }
   return { region, effects };

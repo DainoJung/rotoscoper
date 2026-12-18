@@ -117,6 +117,26 @@ async function play(panes, steps, { vp, speed }) {
   }
 }
 
+async function record(context, page, dir, vp) {
+  const cdp = await context.newCDPSession(page);
+  const frames = [];
+  const save = (data, t) => {
+    const file = path.join(dir, `${String(frames.length).padStart(5, '0')}.jpg`);
+    fs.writeFileSync(file, Buffer.from(data, 'base64'));
+    frames.push({ t, file });
+  };
+  cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
+    cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
+    save(data, metadata.timestamp);
+  });
+  const still = async () => {
+    const t = Date.now() / 1000;
+    save((await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 90 })).data, t);
+  };
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: vp.width, maxHeight: vp.height });
+  return { cdp, frames, still };
+}
+
 async function showcase(urls, { labels, viewport = 'desktop', steps = DEFAULT_STEPS, speed = 700, grid = null, fps = 30, width = 1920, out }) {
   if (urls.length < 2) throw new Error('showcase needs at least two URLs');
   const names = labels && labels.length ? labels : urls.map((u, i) => (i === 0 ? 'Original' : new URL(u).host));
@@ -130,24 +150,9 @@ async function showcase(urls, { labels, viewport = 'desktop', steps = DEFAULT_ST
     const panes = await Promise.all(urls.map(async (url, i) => {
       const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile, hasTouch: vp.mobile });
       const page = await context.newPage();
-      const cdp = await context.newCDPSession(page);
       const dir = path.join(work, String(i));
       fs.mkdirSync(dir);
-      const frames = [];
-      const save = (data, t) => {
-        const file = path.join(dir, `${String(frames.length).padStart(5, '0')}.jpg`);
-        fs.writeFileSync(file, Buffer.from(data, 'base64'));
-        frames.push({ t, file });
-      };
-      cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
-        cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
-        save(data, metadata.timestamp);
-      });
-      const still = async () => {
-        const t = Date.now() / 1000;
-        save((await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 90 })).data, t);
-      };
-      await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: vp.width, maxHeight: vp.height });
+      const { cdp, frames, still } = await record(context, page, dir, vp);
       return { url, page, cdp, frames, still };
     }));
 
@@ -192,4 +197,4 @@ async function showcase(urls, { labels, viewport = 'desktop', steps = DEFAULT_ST
   }
 }
 
-module.exports = { showcase, framesAt, concatList, scrollSteps, parseSteps, gridOf, cells, DEFAULT_STEPS };
+module.exports = { showcase, record, ffmpeg, framesAt, concatList, scrollSteps, parseSteps, gridOf, cells, DEFAULT_STEPS };
