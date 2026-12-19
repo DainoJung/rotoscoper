@@ -117,6 +117,12 @@ export function sandboxLabel(hostname, sandbox) {
   return m[3] ? { id: m[3], sig: null } : { id: m[1], sig: m[2] };
 }
 
+export function underSandbox(hostname, sandbox) {
+  if (!sandbox) return false;
+  const host = new URL(sandbox.replace('*', 'x')).hostname.slice(2);
+  return hostname === host || hostname.endsWith(`.${host}`);
+}
+
 export function sandboxUrl(sandbox, label, path = '/') {
   return sandbox.replace('*', label) + path;
 }

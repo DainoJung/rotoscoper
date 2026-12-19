@@ -28,8 +28,12 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'gallery-state-'));
   const { execFileSync } = await import('node:child_process');
   execFileSync('npx', ['wrangler', 'd1', 'migrations', 'apply', 'rotoscoper-gallery', '--local', '--persist-to', state], { cwd: root, stdio: 'ignore' });
+  const { routes, ...live } = JSON.parse(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'));
+  assert.ok(routes.length);
+  const config = path.join(state, 'wrangler.json');
+  fs.writeFileSync(config, JSON.stringify({ ...live, main: path.join(root, live.main), d1_databases: live.d1_databases.map((d) => ({ ...d, migrations_dir: path.join(root, d.migrations_dir) })) }));
   const worker = await unstable_dev(path.join(root, 'src/index.js'), {
-    config: path.join(root, 'wrangler.jsonc'), persistTo: state, port: PORT, vars: { ADMIN_PASSWORD: 'pw', SANDBOX: `http://*.localhost:${PORT}`, GALLERY_ORIGIN: `http://localhost:${PORT}` }, experimental: { disableExperimentalWarning: true }, logLevel: 'none',
+    config, persistTo: state, port: PORT, vars: { ADMIN_PASSWORD: 'pw', SANDBOX: `http://*.localhost:${PORT}`, GALLERY_ORIGIN: `http://localhost:${PORT}` }, experimental: { disableExperimentalWarning: true }, logLevel: 'none',
   });
   try {
     const base = `http://${worker.address}:${worker.port}`;
@@ -67,6 +71,9 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
 
     assert.strictEqual((await call(`/s/${id}`)).status, 404);
     assert.strictEqual((await onHost(`${id}.localhost`, '/')).status, 404);
+    const stray = await onHost('www.localhost', '/admin?x=1');
+    assert.strictEqual(stray.status, 301);
+    assert.strictEqual(stray.headers.location, `http://localhost:${PORT}/admin?x=1`);
     assert.strictEqual((await onHost(`p-${id}-0000000000000000.localhost`, '/')).status, 404);
     assert.strictEqual((await call(`/f/${id}/code.tar.gz`)).status, 404);
     assert.ok(!(await (await call('/')).text()).includes(id));

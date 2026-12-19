@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { cleanManifest, cleanFiles, expectedFiles, parseRange, esc, sameText, domainOf, keyOf, sandboxLabel, sandboxUrl, LIMITS } from '../src/rules.js';
+import { cleanManifest, cleanFiles, expectedFiles, parseRange, esc, sameText, domainOf, keyOf, sandboxLabel, sandboxUrl, underSandbox, LIMITS } from '../src/rules.js';
 
 const k = (c) => c.repeat(32);
 const manifest = (over = {}) => ({
@@ -67,6 +67,8 @@ test('a sandbox address names its share, and a preview of a hidden one carries i
   assert.strictEqual(sandboxLabel('x.abc123abc123.preview.example', sandbox), null);
   assert.strictEqual(sandboxLabel('abc123abc123.preview.example', undefined), null);
   assert.deepStrictEqual(sandboxLabel('abc123abc123.localhost', 'http://*.localhost:8787'), { id: 'abc123abc123', sig: null });
+  assert.ok(underSandbox('preview.example', sandbox) && underSandbox('www.preview.example', sandbox));
+  assert.ok(!underSandbox('gallery.example', sandbox) && !underSandbox('notpreview.example', sandbox) && !underSandbox('preview.example', undefined));
   assert.strictEqual(sandboxUrl('http://*.localhost:8787', 'abc123abc123', '/a?b'), 'http://abc123abc123.localhost:8787/a?b');
   assert.match(await keyOf('/app.js?v=1'), /^[a-f0-9]{32}$/);
   assert.notStrictEqual(await keyOf('/a'), await keyOf('/b'));

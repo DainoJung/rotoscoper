@@ -1,4 +1,4 @@
-import { LIMITS, Refused, cleanManifest, cleanFiles, contentType, domainOf, keyOf, parseRange, sameText, sandboxLabel, sandboxUrl } from './rules.js';
+import { LIMITS, Refused, cleanManifest, cleanFiles, contentType, domainOf, keyOf, parseRange, sameText, sandboxLabel, sandboxUrl, underSandbox } from './rules.js';
 import { sitesPage, sectionsPage, sitePage, adminPage, loginPage, messagePage } from './pages.js';
 
 const DAY = 24 * 3600 * 1000;
@@ -275,6 +275,9 @@ async function route(req, env) {
   const url = new URL(req.url);
   const label = sandboxLabel(url.hostname, env.SANDBOX);
   if (label) return sandbox(req, env, label, url);
+  if (underSandbox(url.hostname, env.SANDBOX) && url.hostname !== new URL(env.GALLERY_ORIGIN || url.origin).hostname) {
+    return env.GALLERY_ORIGIN ? Response.redirect(`${env.GALLERY_ORIGIN}${url.pathname}${url.search}`, 301) : new Response('not found', { status: 404 });
+  }
   const parts = url.pathname.split('/').filter(Boolean);
   const page = Math.max(1, Math.min(1000, parseInt(url.searchParams.get('page') || '1', 10) || 1));
   if (parts[0] === 'admin') return adminRoute(req, env, url, ['', ...parts]);
