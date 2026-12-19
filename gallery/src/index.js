@@ -195,7 +195,7 @@ var at=function(y){scrollTo({top:y,behavior:'instant'})};
 var hold=function(){var max=Math.max(top,end-innerHeight),y=scrollY;if(y<top||y>max)at(Math.min(Math.max(y,top),max))};
 var find=function(){var hit=null;document.querySelectorAll('body *').forEach(function(el){var r=el.getBoundingClientRect();if(!hit&&Math.abs(r.top+scrollY-top)<4&&Math.abs(r.height-s.h)<4)hit=el});return hit};
 var hide=function(){if(!own||!own.isConnected)own=find();document.querySelectorAll('body *').forEach(function(el){var p=getComputedStyle(el).position;if(p!=='fixed'&&p!=='sticky')return;if(own&&(own.contains(el)||el.contains(own)))return;if(el.getBoundingClientRect().height>innerHeight*0.6)return;if(el.style.getPropertyPriority('visibility')!=='important')el.style.setProperty('visibility','hidden','important')})};
-var settle=function(){at(top);hide()};
+var settle=function(){at(top);hide();parent.postMessage({rotoAt:scrollY},e.origin)};
 addEventListener('scroll',hold,{passive:true});
 addEventListener('wheel',function(w){var max=Math.max(top,end-innerHeight),y=scrollY+w.deltaY;if(y>=top-1&&y<=max+1)return;w.preventDefault();w.stopImmediatePropagation();at(Math.min(Math.max(y,top),max));parent.postMessage({rotoWheel:w.deltaY},e.origin)},{passive:false,capture:true});
 var queued=false,watch=new MutationObserver(function(){if(queued)return;queued=true;requestAnimationFrame(function(){queued=false;hide()})});watch.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style']});setTimeout(function(){watch.disconnect()},20000);
