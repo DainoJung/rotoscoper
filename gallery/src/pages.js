@@ -261,7 +261,7 @@ ${share.status !== 'rejected' ? '<button class="btn" name="action" value="reject
     body: `${flash ? `<div class="flash">${esc(flash)}</div>` : ''}${review}<div data-site data-live="${esc(live || '')}" data-vw="${vw}" data-vh="${vh}" data-source="${files}/${m.source}">
 <h1>${esc(share.domain)}</h1>
 <p class="lede">${m.title ? `${esc(m.title)} · ` : ''}${sectionCount(m)} · rebuilt at ${esc(m.viewport)}</p>
-<div class="bar"><a class="btn dark" href="${files}/code.tar.gz" download>Download the code · ${m.code.files} file${m.code.files === 1 ? '' : 's'}</a>${live ? `<a class="btn" href="${esc(live)}" target="_blank" rel="noopener">Open it full screen ↗</a>` : ''}<a class="btn" href="${esc(m.original)}" rel="nofollow noopener" target="_blank">The original ↗</a></div>
+<div class="bar"><a class="btn dark" href="${files}/code.tar.gz" download>Download the code · ${m.code.files} file${m.code.files === 1 ? '' : 's'}</a>${live ? `<a class="btn" href="${esc(live)}" target="_blank" rel="noopener">Open it full screen ↗</a>` : ''}</div>
 <div class="tabs"><button type="button" data-tab="preview" class="on">Preview</button><button type="button" data-tab="sections">Sections · ${m.sections.length}</button><button type="button" data-tab="code">Code</button></div>
 <div data-pane="preview">${preview}</div>
 <div data-pane="sections" hidden>${sections}</div>
