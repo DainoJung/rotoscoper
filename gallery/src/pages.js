@@ -200,8 +200,11 @@ const VIEW_JS = `<script>
     };
     layout();
     addEventListener('resize', layout);
-    frame.addEventListener('load', () => frame.contentWindow.postMessage({ rotoScroll: y }, new URL(live).origin));
+    frame.addEventListener('load', () => frame.contentWindow.postMessage({ rotoSection: { y, h: +sec.dataset.h } }, new URL(live).origin));
   };
+  if (live) addEventListener('message', (e) => {
+    if (e.origin === new URL(live).origin && e.data && typeof e.data.rotoWheel === 'number') scrollBy(0, e.data.rotoWheel);
+  });
   root.querySelectorAll('.section').forEach((sec) => sec.querySelector('.play') && sec.querySelector('.play').addEventListener('click', () => openSection(sec)));
   const hash = location.hash.match(/^#section-([0-9]+)$/);
   if (hash) {
