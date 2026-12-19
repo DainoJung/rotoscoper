@@ -71,9 +71,7 @@ details{margin-top:10px}summary{cursor:pointer}textarea{width:100%;max-width:520
 .section{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px;padding:22px 0;border-top:1px solid var(--line)}
 .section .label b{display:block;font-weight:600}.section .label span{color:var(--soft);font-size:13px}
 .window{position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--line)}
-.window img{display:block;width:100%}.window.running img{visibility:hidden;position:absolute}
-.play{position:absolute;left:50%;top:50%;translate:-50% -50%;padding:10px 18px;border-radius:999px;border:0;background:rgba(17,17,17,.86);color:#fff;font:inherit;font-size:14px;cursor:pointer;backdrop-filter:blur(6px)}
-.window.running .play{display:none}
+.window img{display:block;width:100%}.window.running img{visibility:hidden;position:absolute}.window iframe{transition:opacity .3s}
 .code{display:grid;grid-template-columns:280px minmax(0,1fr);border:1px solid var(--line);border-radius:14px;overflow:hidden;height:72vh;background:var(--card)}
 .files{overflow:auto;border-right:1px solid var(--line);padding:8px;display:flex;flex-direction:column}
 .files button{flex:none;text-align:left;background:none;border:0;font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--soft);padding:5px 8px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -184,33 +182,60 @@ const VIEW_JS = `<script>
     layout();
   }
 
+  const running = new Map();
   const openSection = (sec) => {
     const box = sec.querySelector('.window');
-    if (!live || box.querySelector('iframe')) return;
+    if (!live || running.has(sec)) return;
     const y = +sec.dataset.y, h = Math.min(+sec.dataset.h, vh);
     const frame = document.createElement('iframe');
     frame.title = 'Live section';
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups');
+    frame.style.opacity = '0';
     frame.src = live;
-    box.classList.add('running');
     box.appendChild(frame);
     const layout = () => {
       const scale = fit(box, frame, vw, vh);
-      box.style.height = Math.round(h * scale) + 'px';
+      if (box.classList.contains('running')) box.style.height = Math.round(h * scale) + 'px';
     };
     layout();
     addEventListener('resize', layout);
-    frame.addEventListener('load', () => frame.contentWindow.postMessage({ rotoSection: { y, h: +sec.dataset.h } }, new URL(live).origin));
+    let ready = 0;
+    frame.addEventListener('load', () => {
+      frame.contentWindow.postMessage({ rotoSection: { y, h: +sec.dataset.h } }, new URL(live).origin);
+      ready = setTimeout(() => {
+        box.classList.add('running');
+        frame.style.opacity = '1';
+        layout();
+      }, 1000);
+    });
+    running.set(sec, () => {
+      clearTimeout(ready);
+      removeEventListener('resize', layout);
+      frame.remove();
+      box.classList.remove('running');
+      box.style.height = '';
+    });
   };
+  const closeSection = (sec) => {
+    const close = running.get(sec);
+    if (close) { close(); running.delete(sec); }
+  };
+  const waiting = new Map();
+  const seen = live && 'IntersectionObserver' in window ? new IntersectionObserver((entries) => entries.forEach((en) => {
+    const sec = en.target;
+    clearTimeout(waiting.get(sec));
+    if (en.isIntersecting) waiting.set(sec, setTimeout(() => openSection(sec), 250));
+    else closeSection(sec);
+  }), { rootMargin: '200px 0px' }) : null;
   if (live) addEventListener('message', (e) => {
     if (e.origin === new URL(live).origin && e.data && typeof e.data.rotoWheel === 'number') scrollBy(0, e.data.rotoWheel);
   });
-  root.querySelectorAll('.section').forEach((sec) => sec.querySelector('.play') && sec.querySelector('.play').addEventListener('click', () => openSection(sec)));
+  if (seen) root.querySelectorAll('.section').forEach((sec) => seen.observe(sec));
   const hash = location.hash.match(/^#section-([0-9]+)$/);
   if (hash) {
     show('sections');
     const sec = document.getElementById('section-' + hash[1]);
-    if (sec) { openSection(sec); sec.scrollIntoView(); }
+    if (sec) sec.scrollIntoView();
   }
 
   let loaded = false;
@@ -243,7 +268,7 @@ export function sitePage(share, { files, admin = false, live = null, flash = '' 
   const m = share.manifest;
   const [vw, vh] = m.viewport.split('x').map(Number);
   const sections = m.sections.map((s, i) => `<div class="section" id="section-${i}" data-y="${s.y}" data-h="${s.h}"><div class="label"><b>${esc(s.name)}</b><span>Section ${i + 1} of ${m.sections.length}</span></div>
-<div class="window"><img src="${files}/${s.shot}" alt="${esc(s.name)}" loading="lazy">${live ? '<button class="play" type="button">Run it live</button>' : ''}</div></div>`).join('');
+<div class="window"><img src="${files}/${s.shot}" alt="${esc(s.name)}" loading="lazy"></div></div>`).join('');
   const review = admin ? `<div class="reviewbar"><a class="btn" href="/admin">← All shares</a><span class="pill ${esc(share.status)}">${esc(share.status)}</span><span style="color:var(--soft);font-size:13px">sent ${ago(share.created_at)}</span>
 <form method="post" action="/admin/shares/${share.id}"><input type="hidden" name="back" value="/admin/s/${share.id}">
 ${share.status !== 'approved' ? '<button class="btn dark" name="action" value="approve">Approve</button>' : ''}
