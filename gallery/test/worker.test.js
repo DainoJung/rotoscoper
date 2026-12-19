@@ -10,6 +10,29 @@ import { unstable_dev } from 'wrangler';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PORT = 8799;
+const OAUTH_PORT = 8798;
+
+function fakeProviders() {
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      seen.push({ path: req.url, body: new URLSearchParams(body), auth: req.headers.authorization });
+      const answers = {
+        '/github.com/login/oauth/access_token': { access_token: 'gh-token' },
+        '/api.github.com/user': { id: 42, login: 'octo', name: 'Octo', avatar_url: 'https://avatars.example/octo.png' },
+        '/api.github.com/user/emails': [{ email: 'old@example.com', primary: false, verified: true }, { email: 'octo@example.com', primary: true, verified: true }],
+        '/oauth2.googleapis.com/token': new URLSearchParams(body).get('code_verifier') ? { access_token: 'g-token' } : null,
+        '/openidconnect.googleapis.com/v1/userinfo': { sub: 'g-7', email: 'octo@example.com', email_verified: true, name: 'Octo G', picture: '' },
+      };
+      const answer = answers[req.url.split('?')[0]];
+      res.writeHead(answer ? 200 : 400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(answer || { error: 'bad' }));
+    });
+  });
+  return new Promise((resolve) => server.listen(OAUTH_PORT, '127.0.0.1', () => resolve({ server, seen })));
+}
 const keyOf = (p) => createHash('sha256').update(p).digest('hex').slice(0, 32);
 
 function onHost(host, p, headers = {}, method = 'GET') {
@@ -32,8 +55,13 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
   assert.ok(routes.length);
   const config = path.join(state, 'wrangler.json');
   fs.writeFileSync(config, JSON.stringify({ ...live, main: path.join(root, live.main), d1_databases: live.d1_databases.map((d) => ({ ...d, migrations_dir: path.join(root, d.migrations_dir) })) }));
+  const oauth = await fakeProviders();
   const worker = await unstable_dev(path.join(root, 'src/index.js'), {
-    config, persistTo: state, port: PORT, vars: { ADMIN_PASSWORD: 'pw', SANDBOX: `http://*.localhost:${PORT}`, GALLERY_ORIGIN: `http://localhost:${PORT}` }, experimental: { disableExperimentalWarning: true }, logLevel: 'none',
+    config, persistTo: state, port: PORT, experimental: { disableExperimentalWarning: true }, logLevel: 'none',
+    vars: {
+      ADMIN_PASSWORD: 'pw', SANDBOX: `http://*.localhost:${PORT}`, GALLERY_ORIGIN: `http://localhost:${PORT}`, OAUTH_TEST_ORIGIN: `http://127.0.0.1:${OAUTH_PORT}`,
+      GITHUB_CLIENT_ID: 'gh-id', GITHUB_CLIENT_SECRET: 'gh-secret', GOOGLE_CLIENT_ID: 'g-id', GOOGLE_CLIENT_SECRET: 'g-secret',
+    },
   });
   try {
     const base = `http://${worker.address}:${worker.port}`;
@@ -47,10 +75,10 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     const manifest = {
       format: 2, original: 'https://example.com/', title: 'Example', viewport: '1440x900', cli: '0.5.0',
       code: { file: 'code.tar.gz', files: 1, bytes: 4 }, source: 'code.json',
-      sections: [{ name: 'Hero <b>', y: 0, h: 900, shot: 'section-0.jpg' }],
+      sections: ['Hero <b>', 'Features', 'Pricing', 'Questions'].map((name, i) => ({ name, y: i * 900, h: 900, shot: `section-${i}.jpg` })),
       site: { entry: '/', files: Object.entries(site).map(([p, [type, b]]) => ({ path: p, key: keyOf(p), type, size: b.length })) },
     };
-    const body = { 'code.tar.gz': 'code', 'code.json': '{"files":[]}', 'section-0.jpg': 'jpeg-bytes', ...Object.fromEntries(Object.entries(site).map(([p, [, b]]) => [`site/${keyOf(p)}`, b])) };
+    const body = { 'code.tar.gz': 'code', 'code.json': '{"files":[]}', 'section-0.jpg': 'jpeg-bytes', 'section-1.jpg': 'j1', 'section-2.jpg': 'j2', 'section-3.jpg': 'j3', ...Object.fromEntries(Object.entries(site).map(([p, [, b]]) => [`site/${keyOf(p)}`, b])) };
     const files = Object.entries(body).map(([name, b]) => ({ name, size: b.length }));
     const types = Object.fromEntries(Object.entries(site).map(([p, [type]]) => [`site/${keyOf(p)}`, type]));
 
@@ -110,12 +138,63 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
 
     const page = await (await call(`/s/${id}`)).text();
     assert.ok(page.includes('Hero &lt;b&gt;') && !page.includes('Hero <b>'));
+    assert.strictEqual(page.match(/" data-locked>/g).length, 1);
+    assert.match(page, /id="section-3"[^>]*data-locked/);
+    assert.ok(!page.includes('data-source=') && page.includes(`/signin?next=${encodeURIComponent(`/s/${id}`)}`));
     assert.ok((await (await call('/')).text()).includes(`/s/${id}`));
-    assert.ok((await (await call('/sections')).text()).includes(`/s/${id}#section-0`));
-    const code = await call(`/f/${id}/code.tar.gz`);
-    assert.match(code.headers.get('content-disposition'), /example\.com-rotoscoper\.tar\.gz/);
-    assert.strictEqual(await code.text(), 'code');
+    const sections = await (await call('/sections')).text();
+    assert.ok(sections.includes(`/s/${id}#section-0`) && sections.includes(`/s/${id}#section-3`));
+    const pricing = await (await call('/sections?type=pricing')).text();
+    assert.ok(pricing.includes(`/s/${id}#section-2`) && !pricing.includes(`/s/${id}#section-0`));
+    assert.match(await (await call('/sections?type=faq')).text(), new RegExp(`/s/${id}#section-3`));
+    const guestCode = await call(`/f/${id}/code.tar.gz`);
+    assert.strictEqual(guestCode.status, 303);
+    assert.strictEqual(guestCode.headers.get('location'), `/signin?next=/s/${id}`);
+    assert.strictEqual((await call(`/f/${id}/code.json`)).status, 401);
     assert.strictEqual(await (await call(`/f/${id}/section-0.jpg`, { headers: { range: 'bytes=0-3' } })).text(), 'jpeg');
+
+    const signinPage = await (await call(`/signin?next=/s/${id}`)).text();
+    assert.ok(signinPage.includes(`/auth/github?next=${encodeURIComponent(`/s/${id}`)}`) && signinPage.includes('/auth/google?next='));
+    const signInWith = async (provider) => {
+      const start = await call(`/auth/${provider}?next=/s/${id}`);
+      assert.strictEqual(start.status, 303);
+      const to = new URL(start.headers.get('location'));
+      assert.strictEqual(to.searchParams.get('redirect_uri'), `http://localhost:${PORT}/auth/${provider}/callback`);
+      const pass = start.headers.get('set-cookie').split(';')[0];
+      assert.match(pass, /^__Host-roto_oauth=/);
+      const forged = await call(`/auth/${provider}/callback?code=c&state=forged`, { headers: { cookie: pass } });
+      assert.match(forged.headers.get('location'), /^\/signin\?.*failed=1/);
+      const back = await call(`/auth/${provider}/callback?code=c&state=${to.searchParams.get('state')}`, { headers: { cookie: pass } });
+      assert.strictEqual(back.status, 303);
+      assert.strictEqual(back.headers.get('location'), `/s/${id}`);
+      const set = back.headers.getSetCookie();
+      assert.ok(set.some((c) => /^__Host-roto_oauth=; .*Max-Age=0/.test(c)));
+      const session = set.find((c) => c.startsWith('__Host-roto_member='));
+      assert.match(session, /; Path=\/; Secure; HttpOnly; SameSite=Lax/);
+      return { cookie: session.split(';')[0] };
+    };
+    const member = await signInWith('github');
+    assert.strictEqual(oauth.seen.find((r) => r.path === '/github.com/login/oauth/access_token').body.get('client_secret'), 'gh-secret');
+    const mine = await (await call(`/s/${id}`, { headers: member })).text();
+    assert.ok(!mine.includes('" data-locked>') && mine.includes(`data-source="/f/${id}/code.json"`) && mine.includes('avatars.example/octo.png'));
+    const code = await call(`/f/${id}/code.tar.gz`, { headers: member });
+    assert.match(code.headers.get('content-disposition'), /example\.com-rotoscoper\.tar\.gz/);
+    assert.match(code.headers.get('cache-control'), /private, no-store/);
+    assert.strictEqual(await code.text(), 'code');
+    assert.strictEqual(await (await call(`/f/${id}/code.json`, { headers: member })).text(), '{"files":[]}');
+    await signInWith('google');
+
+    const save = (section, headers = member, origin = base) => call('/api/saves', { method: 'POST', headers: { ...headers, origin, 'content-type': 'application/json' }, body: JSON.stringify({ share: id, section }) });
+    assert.strictEqual((await save(2, member, 'https://evil.test')).status, 403);
+    assert.strictEqual((await save(2, {})).status, 401);
+    assert.strictEqual((await save(9)).status, 400);
+    assert.deepStrictEqual(await (await save(2)).json(), { saved: true });
+    assert.deepStrictEqual(await (await save(-1)).json(), { saved: true });
+    const savedPage = await (await call('/saved', { headers: member })).text();
+    assert.ok(savedPage.includes(`/s/${id}#section-2`) && savedPage.includes(`data-save="${id}:-1"`));
+    assert.deepStrictEqual(await (await save(2)).json(), { saved: false });
+    assert.ok(!(await (await call('/saved', { headers: member })).text()).includes(`/s/${id}#section-2`));
+    assert.strictEqual((await call('/saved')).headers.get('location'), '/signin?next=/saved');
 
     const live = await onHost(`${id}.localhost`, '/');
     assert.strictEqual(live.status, 200);
@@ -134,7 +213,16 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     assert.match(await (await call(`/s/${id}`)).text(), new RegExp(`data-live="http://${id}\\.localhost:8799/"`));
 
     assert.strictEqual((await call('/api/reports', { method: 'POST', body: new URLSearchParams({ id, reason: 'I own this' }) })).status, 200);
-    assert.ok((await (await call('/admin', { headers: admin })).text()).includes('I own this'));
+    const adminHome = await (await call('/admin', { headers: admin })).text();
+    assert.ok(adminHome.includes('I own this') && adminHome.includes('octo@example.com') && adminHome.includes('github,google'));
+    assert.match(adminHome, /Members<b>1<\/b>/);
+    const kinds = { action: 'kinds', 'kind-0': 'faq', 'kind-1': 'features', 'kind-2': 'pricing', 'kind-3': 'faq' };
+    assert.strictEqual((await call(`/admin/shares/${id}`, { method: 'POST', headers: { ...admin, origin: base }, body: new URLSearchParams({ ...kinds, 'kind-1': 'nope' }) })).status, 400);
+    assert.strictEqual((await call(`/admin/shares/${id}`, { method: 'POST', headers: { ...admin, origin: base }, body: new URLSearchParams(kinds) })).status, 303);
+    assert.match(await (await call('/sections?type=faq')).text(), new RegExp(`/s/${id}#section-0`));
+    const left = await call('/signout', { method: 'POST', headers: { ...member, origin: base } });
+    assert.match(left.headers.get('set-cookie'), /^__Host-roto_member=; .*Max-Age=0/);
+    assert.strictEqual((await call(`/f/${id}/code.tar.gz`, { headers: member })).status, 303);
     const out = await call('/admin/logout', { method: 'POST', headers: { ...admin, origin: base } });
     assert.match(out.headers.get('set-cookie'), /Max-Age=0/);
 
@@ -142,6 +230,7 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     assert.strictEqual((await signIn('pw')).status, 429);
   } finally {
     await worker.stop();
+    oauth.server.close();
     fs.rmSync(state, { recursive: true, force: true });
   }
 });

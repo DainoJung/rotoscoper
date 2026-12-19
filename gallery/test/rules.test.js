@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { cleanManifest, cleanFiles, expectedFiles, parseRange, esc, sameText, domainOf, keyOf, sandboxLabel, sandboxUrl, underSandbox, LIMITS } from '../src/rules.js';
+import { cleanManifest, cleanFiles, expectedFiles, parseRange, esc, sameText, domainOf, keyOf, kindOf, KINDS, safeNext, sandboxLabel, sandboxUrl, underSandbox, LIMITS } from '../src/rules.js';
 
 const k = (c) => c.repeat(32);
 const manifest = (over = {}) => ({
@@ -88,4 +88,18 @@ test('text is escaped and secrets compared whole', () => {
   assert.strictEqual(esc(`<a href="x">'&`), '&lt;a href=&quot;x&quot;&gt;&#39;&amp;');
   assert.ok(sameText('pass', 'pass'));
   assert.ok(!sameText('pass', 'pas') && !sameText('pass', 'passs') && !sameText('', 'x'));
+});
+
+test('a section is typed from its name, the first one a hero when nothing else fits', () => {
+  assert.deepStrictEqual(
+    [['Hero', 1], ['Pricing plans', 4], ['FAQ', 5], ['What our clients say', 3], ['Trusted by', 2], ['Footer', 9], ['Build faster', 0], ['Build faster', 3]].map(([n, i]) => kindOf(n, i)),
+    ['hero', 'pricing', 'faq', 'testimonials', 'logos', 'footer', 'hero', 'other'],
+  );
+  assert.ok(KINDS.every(([k]) => /^[a-z]+$/.test(k)));
+});
+
+test('a sign-in sends you back only to a path on the gallery', () => {
+  assert.strictEqual(safeNext('/s/abc123abc123#section-4'), '/s/abc123abc123#section-4');
+  assert.strictEqual(safeNext('/sections?type=faq'), '/sections?type=faq');
+  for (const bad of ['//evil.test', 'https://evil.test', '/\\evil.test', '/a b', null, '']) assert.strictEqual(safeNext(bad), '/');
 });

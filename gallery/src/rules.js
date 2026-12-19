@@ -127,6 +127,47 @@ export function sandboxUrl(sandbox, label, path = '/') {
   return sandbox.replace('*', label) + path;
 }
 
+export const KINDS = [
+  ['hero', 'Hero', /\bhero\b|banner|intro|^header$|^home/],
+  ['footer', 'Footer', /footer/],
+  ['faq', 'FAQ', /\bfaqs?\b|question/],
+  ['pricing', 'Pricing', /pric|\bplans?\b|subscri/],
+  ['testimonials', 'Testimonials', /testimonial|review|stories|quote|what .* say|love/],
+  ['logos', 'Logos', /logo|client|partner|trusted|brands/],
+  ['stats', 'Stats', /number|\bstats?\b|statistic|metric|counter/],
+  ['team', 'Team', /team|people|founder|about/],
+  ['blog', 'Blog', /blog|news|article|insight|journal|posts?\b/],
+  ['contact', 'Contact', /contact|get in touch|newsletter|subscribe|reach us/],
+  ['process', 'Process', /process|steps?\b|how it works|timeline|workflow/],
+  ['work', 'Work', /gallery|project|work|portfolio|case stud|showcase/],
+  ['cta', 'Call to action', /\bcta\b|get started|call to action|sign ?up|join|try it|start now/],
+  ['features', 'Features', /feature|service|benefit|capabilit|\bwhy\b|platform|product|solution|modes?\b/],
+  ['other', 'Other', null],
+];
+
+export const KIND_NAMES = Object.fromEntries(KINDS.map(([kind, name]) => [kind, name]));
+
+export function kindOf(name, i) {
+  const words = String(name || '').toLowerCase();
+  const hit = KINDS.find(([, , test]) => test && test.test(words));
+  return hit ? hit[0] : i === 0 ? 'hero' : 'other';
+}
+
+export const FREE_SECTIONS = 3;
+
+export function safeNext(next) {
+  return typeof next === 'string' && /^\/(?!\/)[A-Za-z0-9/_.#?=&-]*$/.test(next) && !next.includes('\\') ? next : '/';
+}
+
+export async function sha256(text) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export const randomHex = (bytes) => [...crypto.getRandomValues(new Uint8Array(bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+export const cookieOf = (req, name) => (req.headers.get('cookie') || '').split(/;\s*/).map((c) => [c.slice(0, c.indexOf('=')), c.slice(c.indexOf('=') + 1)]).find(([k]) => k === name)?.[1] || '';
+
 export function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }

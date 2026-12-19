@@ -1,18 +1,12 @@
-import { LIMITS, Refused, cleanManifest, cleanFiles, contentType, domainOf, keyOf, parseRange, sameText, sandboxLabel, sandboxUrl, underSandbox } from './rules.js';
-import { sitesPage, sectionsPage, sitePage, adminPage, loginPage, messagePage } from './pages.js';
+import { KINDS, LIMITS, Refused, cleanManifest, cleanFiles, contentType, cookieOf, domainOf, keyOf, kindOf, parseRange, randomHex, safeNext, sameText, sandboxLabel, sandboxUrl, sha256, underSandbox } from './rules.js';
+import { allowCode, finishSignIn, memberOf, readyProviders, savedOf, signOut, startSignIn, toggleSave } from './members.js';
+import { sitesPage, sectionsPage, sitePage, adminPage, loginPage, messagePage, signinPage, savedPage } from './pages.js';
 
 const DAY = 24 * 3600 * 1000;
 const PER_PAGE = 24;
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-const html = (body, status = 200, extra = {}) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'referrer-policy': 'strict-origin-when-cross-origin', ...extra } });
-
-async function sha256(text) {
-  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-const randomHex = (bytes) => [...crypto.getRandomValues(new Uint8Array(bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const html = (body, status = 200, extra = {}) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'referrer-policy': 'strict-origin-when-cross-origin', 'cache-control': 'private, no-cache', ...extra } });
 const ipHash = (req, env) => sha256(`${req.headers.get('cf-connecting-ip') || 'local'}:${env.SALT || 'rotoscoper'}`);
 
 const parse = (row) => row && { ...row, manifest: JSON.parse(row.manifest), files: JSON.parse(row.files) };
@@ -60,8 +54,11 @@ async function createShare(req, env) {
   if (all.n >= LIMITS.perDay) throw new Refused(429, 'the gallery is taking no more shares today: try tomorrow');
   const id = randomHex(6);
   const token = randomHex(24);
-  await env.DB.prepare('INSERT INTO shares (id, status, created_at, ip_hash, token_hash, domain, manifest, files, site) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, 'uploading', now, ip, await sha256(token), domainOf(manifest.original), JSON.stringify(manifest), JSON.stringify(files.filter((f) => !f.name.startsWith('site/'))), JSON.stringify(site)).run();
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO shares (id, status, created_at, ip_hash, token_hash, domain, manifest, files, site) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, 'uploading', now, ip, await sha256(token), domainOf(manifest.original), JSON.stringify(manifest), JSON.stringify(files.filter((f) => !f.name.startsWith('site/'))), JSON.stringify(site)),
+    ...manifest.sections.map((section, i) => env.DB.prepare('INSERT INTO sections (share_id, i, kind) VALUES (?, ?, ?)').bind(id, i, kindOf(section.name, i))),
+  ]);
   return json({ id, token }, 201);
 }
 
@@ -100,7 +97,7 @@ async function serveFile(req, env, share, name) {
   head.writeHttpMetadata(headers);
   headers.set('etag', head.httpEtag);
   headers.set('accept-ranges', 'bytes');
-  headers.set('cache-control', share.status === 'approved' ? 'public, max-age=86400' : 'private, no-store');
+  headers.set('cache-control', share.status === 'approved' && !CODE_FILES.has(name) ? 'public, max-age=86400' : 'private, no-store');
   headers.set('x-content-type-options', 'nosniff');
   if (name === 'code.tar.gz') headers.set('content-disposition', `attachment; filename="${share.domain.replace(/[^a-z0-9.-]/gi, '_')}-rotoscoper.tar.gz"`);
   if (req.headers.get('if-none-match') === head.httpEtag) return new Response(null, { status: 304, headers });
@@ -118,6 +115,34 @@ async function serveFile(req, env, share, name) {
   }
   headers.set('content-length', String(head.size));
   return new Response(req.method === 'HEAD' ? null : obj.body, { headers });
+}
+
+const CODE_FILES = new Set(['code.tar.gz', 'code.json']);
+
+async function kindsOf(env, share) {
+  const { results } = await env.DB.prepare('SELECT i, kind FROM sections WHERE share_id = ?').bind(share.id).all();
+  const known = new Map(results.map((r) => [r.i, r.kind]));
+  return share.manifest.sections.map((s, i) => known.get(i) || kindOf(s.name, i));
+}
+
+async function listSections(env, page, kind) {
+  const { results } = await env.DB.prepare(`SELECT x.i, x.kind, s.* FROM sections x JOIN shares s ON s.id = x.share_id WHERE s.status = 'approved' ${kind ? 'AND x.kind = ?' : ''} ORDER BY s.reviewed_at DESC, x.i LIMIT ? OFFSET ?`)
+    .bind(...(kind ? [kind] : []), PER_PAGE * 2 + 1, (page - 1) * PER_PAGE * 2).all();
+  const items = results.slice(0, PER_PAGE * 2).map((r) => {
+    const share = parse(r);
+    return { share, section: share.manifest.sections[r.i], i: r.i, kind: r.kind };
+  }).filter((x) => x.section);
+  const counts = await env.DB.prepare("SELECT x.kind, COUNT(*) AS n FROM sections x JOIN shares s ON s.id = x.share_id WHERE s.status = 'approved' GROUP BY x.kind").all();
+  return { items, next: results.length > PER_PAGE * 2 ? page + 1 : null, counts: Object.fromEntries(counts.results.map((c) => [c.kind, c.n])) };
+}
+
+async function listSaved(env, member) {
+  const { results } = await env.DB.prepare("SELECT v.section, v.at, x.kind, s.* FROM saves v JOIN shares s ON s.id = v.share_id LEFT JOIN sections x ON x.share_id = v.share_id AND x.i = v.section WHERE v.user_id = ? AND s.status = 'approved' ORDER BY v.at DESC LIMIT 500")
+    .bind(member.id).all();
+  return results.map((r) => {
+    const share = parse(r);
+    return { share, i: r.section, section: r.section >= 0 ? share.manifest.sections[r.section] : null, kind: r.kind || (r.section >= 0 ? kindOf(share.manifest.sections[r.section]?.name, r.section) : null) };
+  }).filter((x) => x.i < 0 || x.section);
 }
 
 async function listApproved(env, page) {
@@ -147,8 +172,6 @@ async function sign(secret, text) {
   const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text));
   return [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
-
-const cookieOf = (req, name) => (req.headers.get('cookie') || '').split(/;\s*/).map((c) => c.split('=')).find(([k]) => k === name)?.[1] || '';
 
 async function signedIn(req, env) {
   const [exp, mac] = cookieOf(req, COOKIE).split('.');
@@ -232,7 +255,7 @@ async function sandbox(req, env, label, url) {
 async function removeShare(env, id) {
   const keys = (await listAll(env, `shares/${id}/`)).map((o) => o.key);
   for (let i = 0; i < keys.length; i += 1000) await env.FILES.delete(keys.slice(i, i + 1000));
-  await env.DB.prepare('DELETE FROM shares WHERE id = ?').bind(id).run();
+  await env.DB.batch(['shares WHERE id', 'sections WHERE share_id', 'saves WHERE share_id', 'downloads WHERE share_id'].map((t) => env.DB.prepare(`DELETE FROM ${t} = ?`).bind(id)));
 }
 
 async function adminRoute(req, env, url, parts) {
@@ -251,11 +274,12 @@ async function adminRoute(req, env, url, parts) {
       pending: (await q("SELECT * FROM shares WHERE status = 'pending' ORDER BY created_at")).map(parse),
       reports: await q('SELECT * FROM reports WHERE done = 0 ORDER BY created_at'),
       approved: (await q("SELECT * FROM shares WHERE status = 'approved' ORDER BY reviewed_at DESC LIMIT 50")).map(parse),
+      members: { count: (await q('SELECT COUNT(*) AS n FROM users'))[0].n, recent: await q('SELECT u.email, u.name, u.created_at, (SELECT GROUP_CONCAT(provider) FROM identities i WHERE i.user_id = u.id) AS providers FROM users u ORDER BY u.created_at DESC LIMIT 20') },
     }), 200, { 'cache-control': 'no-store' });
   }
   if (req.method === 'GET' && kind === 's') {
     const share = await getShare(env, id);
-    return share ? html(sitePage(share, { files: `/admin/f/${id}`, admin: true, live: await liveUrl(env, share) }), 200, { 'cache-control': 'no-store' }) : new Response('not found', { status: 404 });
+    return share ? html(sitePage(share, { files: `/admin/f/${id}`, admin: true, live: await liveUrl(env, share), kinds: await kindsOf(env, share) }), 200, { 'cache-control': 'no-store' }) : new Response('not found', { status: 404 });
   }
   if (req.method === 'GET' && kind === 'f') return serveFile(req, env, await getShare(env, id), name);
   if (req.method === 'POST' && kind === 'shares') {
@@ -269,9 +293,19 @@ async function adminRoute(req, env, url, parts) {
       await removeShare(env, id);
       return redirect('/admin');
     }
+    if (action === 'kinds') {
+      const known = new Set(KINDS.map(([k]) => k));
+      const kinds = share.manifest.sections.map((s, i) => String(form.get(`kind-${i}`) || ''));
+      if (kinds.some((k) => !known.has(k))) return new Response('unknown section type', { status: 400 });
+      await env.DB.batch(kinds.map((k, i) => env.DB.prepare('INSERT INTO sections (share_id, i, kind) VALUES (?, ?, ?) ON CONFLICT (share_id, i) DO UPDATE SET kind = excluded.kind').bind(id, i, k)));
+      return redirect(`/admin/s/${id}#sections`);
+    }
     const status = { approve: 'approved', reject: 'rejected' }[action];
     if (!status) return new Response('unknown action', { status: 400 });
-    await env.DB.prepare('UPDATE shares SET status = ?, reviewed_at = ? WHERE id = ?').bind(status, Date.now(), id).run();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE shares SET status = ?, reviewed_at = ? WHERE id = ?').bind(status, Date.now(), id),
+      ...share.manifest.sections.map((section, i) => env.DB.prepare('INSERT OR IGNORE INTO sections (share_id, i, kind) VALUES (?, ?, ?)').bind(id, i, kindOf(section.name, i))),
+    ]);
     return redirect(to);
   }
   if (req.method === 'POST' && kind === 'reports') {
@@ -292,7 +326,20 @@ async function route(req, env) {
   const parts = url.pathname.split('/').filter(Boolean);
   const page = Math.max(1, Math.min(1000, parseInt(url.searchParams.get('page') || '1', 10) || 1));
   if (parts[0] === 'admin') return adminRoute(req, env, url, ['', ...parts]);
+  const sameOrigin = req.headers.get('origin') === url.origin;
+  if (parts[0] === 'auth' && parts.length === 2 && req.method === 'GET') return (await startSignIn(env, url, parts[1])) || html(messagePage('Not here', 'There is no such way to sign in.'), 404);
+  if (parts[0] === 'auth' && parts.length === 3 && parts[2] === 'callback' && req.method === 'GET') return (await finishSignIn(req, env, url, parts[1])) || html(messagePage('Not here', 'There is no such way to sign in.'), 404);
+  if (parts[0] === 'signout' && req.method === 'POST') return sameOrigin ? signOut(req, env) : new Response('wrong origin', { status: 403 });
   if (parts[0] === 'api') {
+    if (req.method === 'POST' && parts[1] === 'saves' && parts.length === 2) {
+      if (!sameOrigin) return json({ error: 'wrong origin' }, 403);
+      const member = await memberOf(req, env);
+      if (!member) return json({ error: 'sign in first' }, 401);
+      const body = await req.json().catch(() => ({}));
+      const share = await getShare(env, String(body.share || ''));
+      if (!share || share.status !== 'approved') return json({ error: 'no such share' }, 404);
+      return json({ saved: await toggleSave(env, member, share, body.section) });
+    }
     if (req.method === 'POST' && parts[1] === 'shares' && parts.length === 2) return createShare(req, env);
     if (req.method === 'PUT' && parts[1] === 'shares' && parts[3] === 'files' && (parts.length === 5 || (parts.length === 6 && parts[4] === 'site'))) return putFile(req, env, parts[2], parts.slice(4).join('/'));
     if (req.method === 'POST' && parts[1] === 'shares' && parts[3] === 'finish') return finish(req, env, parts[2]);
@@ -300,31 +347,51 @@ async function route(req, env) {
     return json({ error: 'not found' }, 404);
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('method not allowed', { status: 405 });
+  const member = parts[0] === 'f' && !CODE_FILES.has(parts[2]) ? null : await memberOf(req, env);
   if (parts.length === 0) {
     const { shares, next } = await listApproved(env, page);
-    return html(sitesPage(shares, { next }));
+    return html(sitesPage(shares, { next, member, saved: await savedOf(env, member, shares.map((s) => s.id)) }));
   }
   if (parts[0] === 'sections' && parts.length === 1) {
-    const { shares, next } = await listApproved(env, page);
-    const items = shares.flatMap((share) => share.manifest.sections.map((section, i) => ({ share, section, i })));
-    return html(sectionsPage(items, { next }));
+    const kind = KINDS.some(([k]) => k === url.searchParams.get('type')) ? url.searchParams.get('type') : '';
+    const { items, next, counts } = await listSections(env, page, kind);
+    return html(sectionsPage(items, { next, kind, counts, member, saved: await savedOf(env, member, [...new Set(items.map((x) => x.share.id))]) }));
+  }
+  if (parts[0] === 'signin' && parts.length === 1) {
+    const next = safeNext(url.searchParams.get('next'));
+    if (member) return redirect(next);
+    return html(signinPage({ providers: readyProviders(env), next, failed: url.searchParams.has('failed') }), 200, { 'cache-control': 'no-store' });
+  }
+  if (parts[0] === 'saved' && parts.length === 1) {
+    if (!member) return redirect('/signin?next=/saved');
+    const items = await listSaved(env, member);
+    return html(savedPage(items, { member }), 200, { 'cache-control': 'no-store' });
   }
   if (parts[0] === 's' && parts.length === 2) {
     const share = await getShare(env, parts[1]);
-    if (!share || share.status !== 'approved') return html(messagePage('Not here', 'This page is not public, or it was taken down.'), 404);
-    return html(sitePage(share, { files: `/f/${share.id}`, live: await liveUrl(env, share) }));
+    if (!share || share.status !== 'approved') return html(messagePage('Not here', 'This page is not public, or it was taken down.', { member }), 404);
+    return html(sitePage(share, { files: `/f/${share.id}`, live: await liveUrl(env, share), kinds: await kindsOf(env, share), member, saved: await savedOf(env, member, [share.id]) }));
   }
   if (parts[0] === 'f' && parts.length === 3) {
     const share = await getShare(env, parts[1]);
-    return serveFile(req, env, share && share.status === 'approved' ? share : null, parts[2]);
+    const shown = share && share.status === 'approved' ? share : null;
+    if (shown && CODE_FILES.has(parts[2])) {
+      if (!member) return parts[2] === 'code.tar.gz' ? redirect(`/signin?next=/s/${share.id}`) : json({ error: 'sign in to read the code' }, 401);
+      if (!(await allowCode(env, member, share.id))) return json({ error: 'that is the most code one account can take in a day: come back tomorrow' }, 429);
+    }
+    return serveFile(req, env, shown, parts[2]);
   }
-  return html(messagePage('Not here', 'There is no page at this address.'), 404);
+  return html(messagePage('Not here', 'There is no page at this address.', { member }), 404);
 }
 
 async function cleanup(env) {
   const stale = await env.DB.prepare("SELECT id FROM shares WHERE (status = 'uploading' AND created_at < ?) OR (status = 'rejected' AND reviewed_at < ?)")
     .bind(Date.now() - DAY, Date.now() - 14 * DAY).all();
   for (const { id } of stale.results) await removeShare(env, id);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(Date.now()),
+    env.DB.prepare('DELETE FROM downloads WHERE at < ?').bind(Date.now() - 2 * DAY),
+  ]);
 }
 
 export default {

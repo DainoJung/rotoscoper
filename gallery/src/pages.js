@@ -1,4 +1,4 @@
-import { esc } from './rules.js';
+import { FREE_SECTIONS, KINDS, KIND_NAMES, esc } from './rules.js';
 
 const LOGO = '<svg viewBox="0 0 64 64" width="26" height="26" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12.25" cy="45" r="6.6" opacity=".16"/><circle cx="27.25" cy="33" r="6.6" opacity=".3"/><circle cx="38.75" cy="25.5" r="6.6" opacity=".48"/><circle cx="46.75" cy="21" r="6.6" opacity=".72"/></g><circle cx="51.75" cy="19" r="7.5" fill="currentColor"/></svg>';
 
@@ -78,15 +78,73 @@ details{margin-top:10px}summary{cursor:pointer}textarea{width:100%;max-width:520
 .files button:hover{background:var(--bg)}.files button.on{background:var(--accent);color:var(--bg)}
 .source{margin:0;overflow:auto;padding:16px 18px;font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;background:#0d0d0d;color:#e8e8e8;white-space:pre;tab-size:2}
 @media (max-width:820px){.section{grid-template-columns:1fr}.code{grid-template-columns:1fr;height:auto}.files{max-height:200px;border-right:0;border-bottom:1px solid var(--line)}.source{height:60vh}}
+.me{display:flex;align-items:center;gap:14px}.me img{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);display:block}
+.btn.small{padding:6px 14px;font-size:14px}
+.tile{position:relative}.tile .card{height:100%}
+.save{position:absolute;top:10px;right:10px;z-index:2;display:grid;place-items:center;width:34px;height:34px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;opacity:.92;text-decoration:none}
+.save svg{width:16px;height:16px}.save.on{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.label .save{position:static;margin-top:10px;width:auto;height:auto;padding:5px 12px;display:inline-flex;gap:6px;font-size:13px}
+.section .label .save span{color:inherit;font-size:13px}
+.bar .save{position:static;width:auto;height:auto;padding:9px 16px;display:inline-flex;gap:6px;font-size:14px;opacity:1}
+.kind{display:inline-block;margin-top:6px;padding:2px 9px;border-radius:999px;font-size:12px;border:1px solid var(--line);color:var(--soft);text-decoration:none}
+.lock{display:inline-flex;align-items:center;gap:4px;color:var(--soft);font-size:12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 26px}.chips a{padding:6px 13px;border-radius:999px;border:1px solid var(--line);background:var(--card);text-decoration:none;font-size:14px;color:var(--soft)}
+.chips a.on{background:var(--accent);color:var(--bg);border-color:var(--accent)}.chips a span{margin-left:5px;opacity:.6}
+.window.locked img{filter:blur(14px);transform:scale(1.04)}
+.gate{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;background:rgba(0,0,0,.18)}
+.gate div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 22px;max-width:360px;box-shadow:0 12px 32px rgba(0,0,0,.12)}
+.gate p{margin:0 0 12px;font-size:14px}
+.codegate{display:grid;place-items:center;text-align:center;border:1px solid var(--line);border-radius:14px;padding:64px 24px;background:var(--card)}
+.codegate p{color:var(--soft);margin:0 0 18px;max-width:440px}
+.signin{min-height:calc(100vh - 200px);display:grid;place-items:center}
+.signin .box{width:100%;max-width:400px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:32px;box-shadow:0 20px 50px rgba(0,0,0,.06)}
+.signin h1{font-size:26px;margin:0 0 8px}.signin ul{color:var(--soft);font-size:14px;padding-left:18px;margin:0 0 22px}
+.signin .btn{width:100%;justify-content:center;padding:12px;margin-bottom:10px}.signin .fine{color:var(--soft);font-size:12px;margin:14px 0 0}
+.signin .err{color:#d1332e;font-size:13px}
+.kinds{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px}
+.label select{margin-top:8px;font:inherit;font-size:13px;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:inherit}
 `;
 
 const HOVER = '';
 
-export function layout({ title, body, tab = null, head = '', admin = false }) {
+const SAVE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>';
+
+const SAVE_JS = `<script>
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-save]');
+  if (!b) return;
+  e.preventDefault();
+  const [share, section] = b.dataset.save.split(':');
+  const r = await fetch('/api/saves', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ share, section: +section }) });
+  if (r.status === 401) return (location.href = '/signin?next=' + encodeURIComponent(location.pathname + location.search));
+  if (!r.ok) return alert((await r.json().catch(() => ({}))).error || 'Not saved: try again');
+  const { saved } = await r.json();
+  document.querySelectorAll('[data-save="' + b.dataset.save + '"]').forEach((x) => {
+    x.classList.toggle('on', saved);
+    x.setAttribute('aria-pressed', String(saved));
+    const t = x.querySelector('span');
+    if (t) t.textContent = saved ? 'Saved' : 'Save';
+  });
+});
+</script>`;
+
+const signinHref = (here) => `/signin?next=${encodeURIComponent(here || '/')}`;
+
+export function saveButton({ member, saved, share, section, here, text = false }) {
+  const key = `${share}:${section}`;
+  const on = saved && saved.has(key);
+  const label = `${text ? `<span>${on ? 'Saved' : 'Save'}</span>` : ''}`;
+  if (!member) return `<a class="save" href="${signinHref(here)}" title="Sign in to save">${SAVE_ICON}${label}</a>`;
+  return `<button type="button" class="save${on ? ' on' : ''}" data-save="${key}" aria-pressed="${on}" title="Save">${SAVE_ICON}${label}</button>`;
+}
+
+export function layout({ title, body, tab = null, head = '', admin = false, member = null, here = '/' }) {
   const link = (href, name, key) => `<a href="${href}" class="${tab === key ? 'on' : ''}">${name}</a>`;
   const right = admin
     ? '<form class="signout" method="post" action="/admin/logout"><button>Sign out</button></form>'
-    : '<a class="gh" href="https://github.com/DainoJung/rotoscoper">GitHub</a>';
+    : member
+      ? `<div class="me"><a class="gh" href="/saved">Saved</a>${member.avatar ? `<img src="${esc(member.avatar)}" alt="" referrerpolicy="no-referrer">` : ''}<form class="signout" method="post" action="/signout"><button>Sign out</button></form></div>`
+      : `<a class="gh" href="https://github.com/DainoJung/rotoscoper">GitHub</a><a class="btn small dark" href="${signinHref(here)}">Sign in</a>`;
   const nav = admin
     ? `<nav>${link('/admin', 'Review', 'review')}${link('/', 'Gallery', 'gallery')}</nav>`
     : `<nav>${link('/', 'Sites', 'sites')}${link('/sections', 'Sections', 'sections')}</nav>`;
@@ -96,7 +154,7 @@ ${admin ? '<meta name="robots" content="noindex">' : ''}<link rel="icon" href="d
 <style>${CSS}</style></head><body>
 <header class="top"><a class="brand" href="${admin ? '/admin' : '/'}">${LOGO}rotoscoper gallery</a>
 ${tab === null && admin ? '' : nav}${right}</header>
-<main>${body}</main>${HOVER}</body></html>`;
+<main>${body}</main>${HOVER}${member ? SAVE_JS : ''}</body></html>`;
 }
 
 const ago = (t) => {
@@ -115,31 +173,75 @@ function thumb(src, alt) {
   return `<div class="thumb"><img src="${src}" alt="${esc(alt)}" loading="lazy"></div>`;
 }
 
-export function sitesPage(shares, { next }) {
-  const cards = shares.map((s) => {
-    const first = s.manifest.sections[0];
-    return `<a class="card" href="/s/${s.id}">${thumb(`/f/${s.id}/${first.shot}`, s.domain)}
-<div class="meta"><b>${esc(s.domain)}</b><span>${sectionCount(s.manifest)}</span></div></a>`;
-  }).join('');
+const LOCK = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+
+function siteTile(s, { member, saved, here }) {
+  return `<div class="tile"><a class="card" href="/s/${s.id}">${thumb(`/f/${s.id}/${s.manifest.sections[0].shot}`, s.domain)}
+<div class="meta"><b>${esc(s.domain)}</b><span>${sectionCount(s.manifest)}</span></div></a>${saveButton({ member, saved, share: s.id, section: -1, here })}</div>`;
+}
+
+function sectionTile({ share, section, i, kind }, { member, saved, here }) {
+  const locked = !member && i >= FREE_SECTIONS;
+  return `<div class="tile"><a class="card" href="/s/${share.id}#section-${i}">${thumb(`/f/${share.id}/${section.shot}`, section.name)}
+<div class="meta"><b>${esc(section.name)}</b><span>${locked ? `<span class="lock">${LOCK} Members</span> · ` : ''}${esc(KIND_NAMES[kind] || '')} · ${esc(share.domain)}</span></div></a>${saveButton({ member, saved, share: share.id, section: i, here })}</div>`;
+}
+
+export function sitesPage(shares, { next, member = null, saved = new Set() }) {
+  const cards = shares.map((s) => siteTile(s, { member, saved, here: '/' })).join('');
   return layout({
     title: 'rotoscoper gallery',
     tab: 'sites',
+    member,
     body: `<h1>Websites, rebuilt</h1><p class="lede">Each one was rebuilt by a coding agent with rotoscoper and shared by the person who made it. Open a site to use it as it runs, whole or section by section, and read its code.</p>
 ${cards ? `<div class="grid">${cards}</div>` : '<p class="empty">Nothing shared yet. Run <code>npx rotoscoper share</code> after a rebuild.</p>'}
 ${next ? `<div class="pager"><a href="?page=${next}">More</a></div>` : ''}`,
   });
 }
 
-export function sectionsPage(items, { next }) {
-  const cards = items.map(({ share, section, i }) => `<a class="card" href="/s/${share.id}#section-${i}">${thumb(`/f/${share.id}/${section.shot}`, section.name)}
-<div class="meta"><b>${esc(section.name)}</b><span>${esc(share.domain)}</span></div></a>`).join('');
+export function sectionsPage(items, { next, kind = '', counts = {}, member = null, saved = new Set() }) {
+  const here = `/sections${kind ? `?type=${kind}` : ''}`;
+  const cards = items.map((item) => sectionTile(item, { member, saved, here })).join('');
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const chips = [['', 'All', total], ...KINDS.map(([k, name]) => [k, name, counts[k] || 0]).filter(([k, , n]) => n || k === kind)]
+    .map(([k, name, n]) => `<a href="/sections${k ? `?type=${k}` : ''}" class="${k === kind ? 'on' : ''}">${esc(name)}<span>${n}</span></a>`).join('');
   return layout({
-    title: 'Sections · rotoscoper gallery',
+    title: `${kind ? `${KIND_NAMES[kind]} sections` : 'Sections'} · rotoscoper gallery`,
     tab: 'sections',
-    body: `<h1>Sections</h1><p class="lede">Every section of every shared site. Open one to see it running, with its motion and hover, and get its code.</p>
-${cards ? `<div class="grid">${cards}</div>` : '<p class="empty">Nothing shared yet.</p>'}
-${next ? `<div class="pager"><a href="?page=${next}">More</a></div>` : ''}`,
+    member,
+    here,
+    body: `<h1>${kind ? `${esc(KIND_NAMES[kind])} sections` : 'Sections'}</h1><p class="lede">Every section of every shared site, by type. Open one to see it running, with its motion and hover, and get its code.</p>
+<div class="chips">${chips}</div>
+${cards ? `<div class="grid">${cards}</div>` : '<p class="empty">No sections of this type yet.</p>'}
+${next ? `<div class="pager"><a href="?${kind ? `type=${kind}&` : ''}page=${next}">More</a></div>` : ''}`,
   });
+}
+
+export function savedPage(items, { member }) {
+  const all = new Set(items.map((y) => `${y.share.id}:${y.i}`));
+  const sites = items.filter((x) => x.i < 0).map((x) => siteTile(x.share, { member, saved: all, here: '/saved' })).join('');
+  const sections = items.filter((x) => x.i >= 0).map((x) => sectionTile(x, { member, saved: all, here: '/saved' })).join('');
+  return layout({
+    title: 'Saved · rotoscoper gallery',
+    member,
+    here: '/saved',
+    body: `<h1>Saved</h1><p class="lede">What you saved, newest first.</p>
+${!sites && !sections ? '<p class="empty">Nothing saved yet. Press the bookmark on a site or a section to keep it here.</p>' : ''}
+${sections ? `<h2>Sections</h2><div class="grid">${sections}</div>` : ''}
+${sites ? `<h2 style="margin-top:40px">Sites</h2><div class="grid">${sites}</div>` : ''}`,
+  });
+}
+
+export function signinPage({ providers, next, failed }) {
+  const buttons = providers.map((p) => `<a class="btn ${p.key === 'github' ? 'dark' : ''}" href="/auth/${p.key}?next=${encodeURIComponent(next)}">Continue with ${esc(p.name)}</a>`).join('');
+  return layout({
+    title: 'Sign in · rotoscoper gallery',
+    here: next,
+    body: `<div class="signin"><div class="box"><h1>Sign in, free</h1>
+<ul><li>Read and download the code of every rebuild</li><li>See every section of every site running</li><li>Save sites and sections to come back to</li></ul>
+${failed ? '<p class="err">That sign-in did not go through. Try again.</p>' : ''}
+${buttons || '<p class="err">Sign-in is not switched on yet.</p>'}
+<p class="fine">The gallery keeps your name, email and picture from the account you choose, to run your account, and nothing else.</p></div></div>`,
+  }).replace(/<a class="btn small dark" href="\/signin[^"]*">Sign in<\/a>/, '');
 }
 
 const VIEW_JS = `<script>
@@ -232,7 +334,8 @@ const VIEW_JS = `<script>
   if (live) addEventListener('message', (e) => {
     if (e.origin === new URL(live).origin && e.data && typeof e.data.rotoWheel === 'number') scrollBy(0, e.data.rotoWheel);
   });
-  if (seen) root.querySelectorAll('.section').forEach((sec) => seen.observe(sec));
+  if (seen) root.querySelectorAll('.section:not([data-locked])').forEach((sec) => seen.observe(sec));
+  if (location.hash === '#sections') show('sections');
   const hash = location.hash.match(/^#section-([0-9]+)$/);
   if (hash) {
     show('sections');
@@ -242,7 +345,7 @@ const VIEW_JS = `<script>
 
   let loaded = false;
   function loadCode() {
-    if (loaded) return;
+    if (loaded || !root.dataset.source) return;
     loaded = true;
     const list = root.querySelector('.files'), view = root.querySelector('.source');
     fetch(root.dataset.source).then((r) => r.json()).then(({ files }) => {
@@ -266,11 +369,20 @@ const VIEW_JS = `<script>
 })();
 </script>`;
 
-export function sitePage(share, { files, admin = false, live = null, flash = '' }) {
+export function sitePage(share, { files, admin = false, live = null, flash = '', kinds = [], member = null, saved = new Set() }) {
   const m = share.manifest;
   const [vw, vh] = m.viewport.split('x').map(Number);
-  const sections = m.sections.map((s, i) => `<div class="section" id="section-${i}" data-y="${s.y}" data-h="${s.h}"><div class="label"><b>${esc(s.name)}</b><span>Section ${i + 1} of ${m.sections.length}</span></div>
-<div class="window" style="aspect-ratio:${vw}/${Math.min(s.h, vh)}"><img src="${files}/${s.shot}" alt="${esc(s.name)}" loading="lazy"></div></div>`).join('');
+  const here = `/s/${share.id}`;
+  const open = admin || Boolean(member);
+  const kindPick = (i) => `<select name="kind-${i}" form="kinds" aria-label="Section type">${KINDS.map(([k, name]) => `<option value="${k}"${k === kinds[i] ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>`;
+  const sections = m.sections.map((s, i) => {
+    const locked = !open && i >= FREE_SECTIONS;
+    const gate = locked ? `<div class="gate"><div><p>Sign in free to see all ${m.sections.length} sections running.</p><a class="btn dark" href="${signinHref(`${here}#section-${i}`)}">Sign in</a></div></div>` : '';
+    return `<div class="section" id="section-${i}" data-y="${s.y}" data-h="${s.h}"${locked ? ' data-locked' : ''}><div class="label"><b>${esc(s.name)}</b><span>Section ${i + 1} of ${m.sections.length}</span><br>
+${admin ? kindPick(i) : kinds[i] ? `<a class="kind" href="/sections?type=${kinds[i]}">${esc(KIND_NAMES[kinds[i]])}</a>` : ''}${admin ? '' : `<br>${saveButton({ member, saved, share: share.id, section: i, here, text: true })}`}</div>
+<div class="window${locked ? ' locked' : ''}" style="aspect-ratio:${vw}/${Math.min(s.h, vh)}"><img src="${files}/${s.shot}" alt="${esc(s.name)}" loading="lazy">${gate}</div></div>`;
+  }).join('');
+  const kindForm = admin ? `<form id="kinds" class="kinds" method="post" action="/admin/shares/${share.id}"><input type="hidden" name="action" value="kinds"><span class="hint">Set each section's type below, then</span><button class="btn dark">Save the types</button></form>` : '';
   const review = admin ? `<div class="reviewbar"><a class="btn" href="/admin">← All shares</a><span class="pill ${esc(share.status)}">${esc(share.status)}</span><span style="color:var(--soft);font-size:13px">sent ${ago(share.created_at)}</span>
 <form method="post" action="/admin/shares/${share.id}"><input type="hidden" name="back" value="/admin/s/${share.id}">
 ${share.status !== 'approved' ? '<button class="btn dark" name="action" value="approve">Approve</button>' : ''}
@@ -284,22 +396,24 @@ ${share.status !== 'rejected' ? '<button class="btn" name="action" value="reject
   return layout({
     title: `${share.domain} · rotoscoper gallery`,
     admin,
+    member,
+    here,
     tab: admin ? 'review' : null,
-    body: `${flash ? `<div class="flash">${esc(flash)}</div>` : ''}${review}<div data-site data-live="${esc(live || '')}" data-vw="${vw}" data-vh="${vh}" data-source="${files}/${m.source}">
+    body: `${flash ? `<div class="flash">${esc(flash)}</div>` : ''}${review}<div data-site data-live="${esc(live || '')}" data-vw="${vw}" data-vh="${vh}"${open ? ` data-source="${files}/${m.source}"` : ''}>
 <h1>${esc(share.domain)}</h1>
 <p class="lede">${m.title ? `${esc(m.title)} · ` : ''}${sectionCount(m)} · rebuilt at ${esc(m.viewport)}</p>
-<div class="bar"><a class="btn dark" href="${files}/code.tar.gz" download>Download the code · ${m.code.files} file${m.code.files === 1 ? '' : 's'}</a>${live ? `<a class="btn" href="${esc(live)}" target="_blank" rel="noopener">Open it full screen ↗</a>` : ''}</div>
+<div class="bar">${open ? `<a class="btn dark" href="${files}/code.tar.gz" download>Download the code · ${m.code.files} file${m.code.files === 1 ? '' : 's'}</a>` : `<a class="btn dark" href="${signinHref(here)}">Sign in free to download the code · ${m.code.files} file${m.code.files === 1 ? '' : 's'}</a>`}${live ? `<a class="btn" href="${esc(live)}" target="_blank" rel="noopener">Open it full screen ↗</a>` : ''}${admin ? '' : saveButton({ member, saved, share: share.id, section: -1, here, text: true }).replace('class="save', 'class="btn save')}</div>
 <div class="tabs"><button type="button" data-tab="preview" class="on">Preview</button><button type="button" data-tab="sections">Sections · ${m.sections.length}</button><button type="button" data-tab="code">Code</button></div>
 <div data-pane="preview">${preview}</div>
-<div data-pane="sections" hidden>${sections}</div>
-<div data-pane="code" hidden><div class="code"><div class="files"></div><pre class="source">Loading…</pre></div></div>
+<div data-pane="sections" hidden>${kindForm}${sections}</div>
+<div data-pane="code" hidden>${open ? '<div class="code"><div class="files"></div><pre class="source">Loading…</pre></div>' : `<div class="codegate"><div><h2>Read the code</h2><p>Sign in free to read all ${m.code.files} files of this rebuild here and download them.</p><a class="btn dark" href="${signinHref(here)}">Sign in</a></div></div>`}</div>
 </div>
 <div class="note">This is a rebuild of ${esc(share.domain)}, made with rotoscoper and shared by the person who made it, for study. The original's design, text and images belong to their owners. Forms and anything that needs a server do not work in the live view.
 ${admin ? '' : `<details><summary>Report this page or ask for it to be taken down</summary><form method="post" action="/api/reports"><input type="hidden" name="id" value="${share.id}"><textarea name="reason" maxlength="2000" required placeholder="What is wrong, and who you are if you own the original"></textarea><br><button class="btn">Send</button></form></details>`}</div>${VIEW_JS}`,
   });
 }
 
-export function adminPage({ pending, reports, approved }) {
+export function adminPage({ pending, reports, approved, members = { count: 0, recent: [] } }) {
   const act = (s, action, label, cls = '') => `<form method="post" action="/admin/shares/${s.id}"><input type="hidden" name="back" value="/admin"><button class="btn ${cls}" name="action" value="${action}">${label}</button></form>`;
   const item = (s) => {
     const m = s.manifest;
@@ -317,10 +431,11 @@ export function adminPage({ pending, reports, approved }) {
     admin: true,
     tab: 'review',
     body: `<h1>Review</h1><p class="lede">What people send stays hidden until you approve it.</p>
-<div class="counts"><a href="#waiting">Waiting<b>${pending.length}</b></a><a href="#reports">Reports<b>${reports.length}</b></a><a href="#public">Public<b>${approved.length}</b></a></div>
+<div class="counts"><a href="#waiting">Waiting<b>${pending.length}</b></a><a href="#reports">Reports<b>${reports.length}</b></a><a href="#public">Public<b>${approved.length}</b></a><a href="#members">Members<b>${members.count}</b></a></div>
 <h2 id="waiting">Waiting</h2><div class="queue">${pending.map(item).join('') || '<p class="empty">Nothing waiting.</p>'}</div>
 <h2 id="reports">Reports</h2><div class="queue">${reports.map(report).join('') || '<p class="empty">No open reports.</p>'}</div>
-<h2 id="public">Public</h2><div class="queue">${approved.map(item).join('') || '<p class="empty">Nothing public yet.</p>'}</div>`,
+<h2 id="public">Public</h2><div class="queue">${approved.map(item).join('') || '<p class="empty">Nothing public yet.</p>'}</div>
+<h2 id="members">Members · ${members.count}</h2><div class="queue">${members.recent.map((u) => `<div class="report"><div><b>${esc(u.name || '(no name)')}</b> <span style="color:var(--soft);font-size:13px">· ${esc(u.email || 'no email')} · ${esc(u.providers || '')} · joined ${ago(u.created_at)}</span></div></div>`).join('') || '<p class="empty">No members yet.</p>'}</div>`,
   });
 }
 
@@ -335,6 +450,6 @@ ${error ? `<p class="err">${esc(error)}</p>` : ''}<button class="btn dark">Sign 
   }).replace('<form class="signout" method="post" action="/admin/logout"><button>Sign out</button></form>', '');
 }
 
-export function messagePage(title, text) {
-  return layout({ title, body: `<h1>${esc(title)}</h1><p class="lede">${esc(text)}</p><p><a class="btn" href="/">Back to the gallery</a></p>` });
+export function messagePage(title, text, { member = null } = {}) {
+  return layout({ title, member, body: `<h1>${esc(title)}</h1><p class="lede">${esc(text)}</p><p><a class="btn" href="/">Back to the gallery</a></p>` });
 }
