@@ -5,7 +5,7 @@ const { spawnSync } = require('child_process');
 const { launch, parseViewport } = require('./browser.js');
 const { findSections, scrollThrough } = require('./section-geometry.js');
 
-const GALLERY = 'https://rotoscoper-gallery.dainjung.workers.dev';
+const GALLERY = 'https://mori.now';
 const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.nuxt', '.output', '.svelte-kit', '.vercel', '.netlify', '.turbo', '.cache', '.parcel-cache', 'dist', 'build', 'out', 'coverage', '.roto-share', '.claude', '.idea', '.vscode']);
 const SECRET = [/^\.env(\..*)?$/, /\.(pem|key|p12|pfx|keystore|jks)$/i, /^id_(rsa|ed25519|ecdsa|dsa)/, /^\.npmrc$/, /^\.netrc$/, /^\.pypirc$/, /credentials.*\.json$/i, /secrets?\.(json|ya?ml|toml)$/i, /service-account.*\.json$/i, /^\.dev\.vars$/, /\.sqlite3?$/, /\.db$/, /^\.DS_Store$/];
 const KEEP = [/^\.env\.example$/, /^\.env\.sample$/];

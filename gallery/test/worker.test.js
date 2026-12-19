@@ -71,9 +71,11 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
 
     assert.strictEqual((await call(`/s/${id}`)).status, 404);
     assert.strictEqual((await onHost(`${id}.localhost`, '/')).status, 404);
-    const stray = await onHost('www.localhost', '/admin?x=1');
-    assert.strictEqual(stray.status, 301);
-    assert.strictEqual(stray.headers.location, `http://localhost:${PORT}/admin?x=1`);
+    for (const host of ['www.localhost', 'rotoscoper-gallery.someone.workers.dev']) {
+      const stray = await onHost(host, '/admin?x=1');
+      assert.strictEqual(stray.status, 308);
+      assert.strictEqual(stray.headers.location, `http://localhost:${PORT}/admin?x=1`);
+    }
     assert.strictEqual((await onHost(`p-${id}-0000000000000000.localhost`, '/')).status, 404);
     assert.strictEqual((await call(`/f/${id}/code.tar.gz`)).status, 404);
     assert.ok(!(await (await call('/')).text()).includes(id));
@@ -91,7 +93,7 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     const ok = await signIn('pw');
     assert.strictEqual(ok.status, 303);
     const cookie = ok.headers.get('set-cookie').split(';')[0];
-    assert.match(ok.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/);
+    assert.match(ok.headers.get('set-cookie'), /^__Host-roto_review=[^;]+; Path=\/; Secure; HttpOnly; SameSite=Strict/);
     const admin = { cookie };
     assert.strictEqual((await call('/admin', { headers: { cookie: cookie.replace(/.$/, (c) => (c === '0' ? '1' : '0')) } })).status, 303);
     assert.ok((await (await call('/admin', { headers: admin })).text()).includes(`/admin/s/${id}`));

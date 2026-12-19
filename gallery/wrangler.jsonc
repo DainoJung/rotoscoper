@@ -4,7 +4,7 @@
   "main": "src/index.js",
   "workers_dev": true,
   "routes": [{ "pattern": "*.mori.now/*", "zone_name": "mori.now" }, { "pattern": "mori.now/*", "zone_name": "mori.now" }],
-  "vars": { "SANDBOX": "https://*.mori.now", "GALLERY_ORIGIN": "https://rotoscoper-gallery.dainjung.workers.dev" },
+  "vars": { "SANDBOX": "https://*.mori.now", "GALLERY_ORIGIN": "https://mori.now" },
   "compatibility_date": "2026-12-01",
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "rotoscoper-gallery" }],
   "d1_databases": [{ "binding": "DB", "database_name": "rotoscoper-gallery", "database_id": "c12b3503-4292-4830-b84b-c7ed177092c6", "migrations_dir": "migrations" }],

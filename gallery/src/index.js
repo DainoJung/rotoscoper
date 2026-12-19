@@ -140,7 +140,7 @@ async function report(req, env) {
 }
 
 const SESSION_DAYS = 30;
-const COOKIE = 'roto_review';
+const COOKIE = '__Host-roto_review';
 
 async function sign(secret, text) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -158,8 +158,7 @@ async function signedIn(req, env) {
 
 async function session(env, url) {
   const exp = Date.now() + SESSION_DAYS * DAY;
-  const secure = url.protocol === 'https:' ? '; Secure' : '';
-  return `${COOKIE}=${exp}.${await sign(env.ADMIN_PASSWORD, `review:${exp}`)}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}${secure}`;
+  return `${COOKIE}=${exp}.${await sign(env.ADMIN_PASSWORD, `review:${exp}`)}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}`;
 }
 
 const redirect = (to, cookie = null) => new Response(null, { status: 303, headers: { location: to, 'cache-control': 'no-store', ...(cookie ? { 'set-cookie': cookie } : {}) } });
@@ -244,7 +243,7 @@ async function adminRoute(req, env, url, parts) {
     if (req.method === 'POST') return login(req, env, url);
     return (await signedIn(req, env)) ? redirect('/admin') : html(loginPage({}), 200, { 'cache-control': 'no-store' });
   }
-  if (kind === 'logout' && req.method === 'POST') return redirect('/admin/login', `${COOKIE}=; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=0`);
+  if (kind === 'logout' && req.method === 'POST') return redirect('/admin/login', `${COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`);
   if (!(await signedIn(req, env))) return req.method === 'GET' && kind !== 'f' ? redirect('/admin/login') : new Response('sign in first', { status: 401 });
   if (req.method === 'GET' && !kind) {
     const q = (sql, ...a) => env.DB.prepare(sql).bind(...a).all().then((r) => r.results);
@@ -286,8 +285,9 @@ async function route(req, env) {
   const url = new URL(req.url);
   const label = sandboxLabel(url.hostname, env.SANDBOX);
   if (label) return sandbox(req, env, label, url);
-  if (underSandbox(url.hostname, env.SANDBOX) && url.hostname !== new URL(env.GALLERY_ORIGIN || url.origin).hostname) {
-    return env.GALLERY_ORIGIN ? Response.redirect(`${env.GALLERY_ORIGIN}${url.pathname}${url.search}`, 301) : new Response('not found', { status: 404 });
+  const elsewhere = underSandbox(url.hostname, env.SANDBOX) || url.hostname.endsWith('.workers.dev');
+  if (elsewhere && url.hostname !== new URL(env.GALLERY_ORIGIN || url.origin).hostname) {
+    return env.GALLERY_ORIGIN ? Response.redirect(`${env.GALLERY_ORIGIN}${url.pathname}${url.search}`, 308) : new Response('not found', { status: 404 });
   }
   const parts = url.pathname.split('/').filter(Boolean);
   const page = Math.max(1, Math.min(1000, parseInt(url.searchParams.get('page') || '1', 10) || 1));
