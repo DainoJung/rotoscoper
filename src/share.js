@@ -78,15 +78,35 @@ async function sectionsOf(page, sectionSelector) {
     const heading = s.querySelector('h1, h2, h3');
     const words = heading ? heading.textContent.replace(/\s+/g, ' ').trim() : '';
     const name = s.getAttribute('data-framer-name') || s.getAttribute('aria-label') || words || s.id || s.tagName.toLowerCase();
-    return { name: name.slice(0, 60), y: Math.round(r.top + scrollY), h: Math.round(r.height) };
+    return { name: name.slice(0, 60), y: Math.round(r.top + scrollY), h: Math.round(r.height), path: p };
   }).filter(Boolean), paths);
   return found.filter((s) => s.h >= 120).sort((a, b) => a.y - b.y).slice(0, LIMITS.sections);
+}
+
+function hideOutside(path) {
+  const own = path.reduce((e, i) => (e ? e.children[i] : null), document.body);
+  if (!own) return;
+  for (const el of document.querySelectorAll('body *')) {
+    const position = getComputedStyle(el).position;
+    if (position !== 'fixed' && position !== 'sticky') continue;
+    if (own.contains(el) || el.contains(own) || el.getBoundingClientRect().height > innerHeight * 0.6) continue;
+    el.setAttribute('data-roto-hidden', el.style.getPropertyValue('visibility'));
+    el.style.setProperty('visibility', 'hidden', 'important');
+  }
+}
+
+function showAgain() {
+  for (const el of document.querySelectorAll('[data-roto-hidden]')) {
+    el.style.setProperty('visibility', el.getAttribute('data-roto-hidden'));
+    el.removeAttribute('data-roto-hidden');
+  }
 }
 
 async function shootSections(page, sections, vp, out, settleMs) {
   for (const [i, s] of sections.entries()) {
     await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), s.y);
     await page.waitForTimeout(settleMs);
+    if (s.path) await page.evaluate(hideOutside, s.path);
     const top = await page.evaluate((y) => y - scrollY, s.y);
     const file = path.join(out, `section-${i}.jpg`);
     if (top >= 0 && top < vp.height) {
@@ -94,6 +114,7 @@ async function shootSections(page, sections, vp, out, settleMs) {
     } else {
       await page.screenshot({ path: file, type: 'jpeg', quality: 82, fullPage: true, clip: { x: 0, y: s.y, width: vp.width, height: Math.min(s.h, vp.height) } });
     }
+    await page.evaluate(showAgain);
   }
 }
 
@@ -216,7 +237,7 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
     cli: version,
     code: { file: 'code.tar.gz', files: code.files, bytes: code.bytes },
     source: 'code.json',
-    sections: sections.map((s, i) => ({ ...s, shot: `section-${i}.jpg` })),
+    sections: sections.map((s, i) => ({ name: s.name, y: s.y, h: s.h, shot: `section-${i}.jpg` })),
     site,
   };
   fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');

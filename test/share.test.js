@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const http = require('http');
+const { chromium } = require('playwright');
 const { buildPack, upload, codeFiles, packCode, sourceIndex, isSecret, keyOf, LIMITS } = require('../src/share.js');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'roto-share-test-'));
@@ -81,7 +82,7 @@ test('a pack holds the running page as the browser got it, and is sent with its 
     const file = path.join(__dirname, 'fixtures', name === '/' ? 'page.html' : name);
     if (!fs.existsSync(file)) return res.writeHead(404).end();
     let body = fs.readFileSync(file);
-    if (name === '/') body = Buffer.from(body.toString().replace('<title>', '<link rel="stylesheet" href="/style.css"><script type="module">import "/style.css";</script><title>'));
+    if (name === '/') body = Buffer.from(body.toString().replace('<title>', '<link rel="stylesheet" href="/style.css"><script type="module">import "/style.css";</script><title>') + '<div id="bar" style="position:fixed;top:0;left:0;right:0;height:60px;background:#f00;z-index:9"></div>');
     res.writeHead(200, { 'content-type': { '.html': 'text/html', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }[path.extname(file) || '.html'] || 'text/html' });
     res.end(body);
   });
@@ -105,9 +106,29 @@ test('a pack holds the running page as the browser got it, and is sent with its 
       assert.strictEqual(fs.statSync(path.join(out, 'site', f.key)).size, f.size);
     });
     manifest.sections.forEach((s, i) => {
+      assert.deepStrictEqual(Object.keys(s), ['name', 'y', 'h', 'shot']);
       assert.strictEqual(s.shot, `section-${i}.jpg`);
-      assert.ok(fs.statSync(path.join(out, s.shot)).size > 0);
     });
+    const browser = await chromium.launch();
+    try {
+      const look = await browser.newPage();
+      const reds = await look.evaluate(async (shots) => Promise.all(shots.map(async (src) => {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = img.height;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        const [r, gr, b] = g.getImageData(img.width / 2, 20, 1, 1).data;
+        return r > 200 && gr < 60 && b < 60;
+      })), manifest.sections.map((s) => 'data:image/jpeg;base64,' + fs.readFileSync(path.join(out, s.shot)).toString('base64')));
+      assert.ok(manifest.sections.length > 1);
+      assert.deepStrictEqual(reds, manifest.sections.map(() => false), 'a fixed bar outside a section is left out of its screenshot');
+    } finally {
+      await browser.close();
+    }
     assert.ok(JSON.parse(fs.readFileSync(path.join(out, 'code.json'), 'utf8')).files.some((f) => f.path === 'index.html'));
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8')), manifest);
 
