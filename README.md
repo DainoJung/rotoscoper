@@ -193,7 +193,7 @@ Every measurement is also a function that takes a Playwright-compatible `page`: 
 
 ## Gallery
 
-Rebuilds people choose to share are collected in the **[rotoscoper gallery](https://mori.now)**, where each one runs live in the page, whole or section by section, at desktop, tablet or phone width, with its code beside it to read or download.
+Rebuilds people choose to share are collected in the **[rotoscoper gallery](https://mori.now)**, where each one runs live in the page, whole or section by section, at desktop, tablet or phone width. Sections can be browsed by type (hero, pricing, FAQ and so on). A free sign-in with GitHub or Google opens every section, the code to read or download, and a list of what you save.
 
 ```bash
 npx -y rotoscoper share . --url https://original.example --rebuild http://localhost:5173
