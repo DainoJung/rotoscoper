@@ -4,7 +4,7 @@ Instructions for the agent that runs once a week to improve rotoscoper from how 
 
 ## Inputs
 
-1. `node scripts/usage-review.js --days 7 --out /tmp/usage.md` (needs `POSTHOG_PERSONAL_API_KEY` and `POSTHOG_PROJECT_ID`). It gives:
+1. `node scripts/usage-review.js --days 7 --out /tmp/usage.md`. It needs `POSTHOG_PROJECT_ID`, and either `POSTHOG_PERSONAL_API_KEY` or a network secret that adds the key to requests to us.posthog.com (the cloud environment uses the secret). It gives:
    - per command: runs, failures, p50/p90 time
    - failures by kind and version
    - compare results by viewport
