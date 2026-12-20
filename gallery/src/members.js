@@ -144,6 +144,12 @@ export async function signOut(req, env) {
   return go('/', [cookie(MEMBER_COOKIE, '', 0)]);
 }
 
+export async function deleteMember(req, env, member) {
+  await env.DB.batch(['sessions', 'saves', 'downloads', 'identities'].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(member.id))
+    .concat(env.DB.prepare('DELETE FROM users WHERE id = ?').bind(member.id)));
+  return go('/', [cookie(MEMBER_COOKIE, '', 0)]);
+}
+
 export async function allowCode(env, member, shareId) {
   const since = Date.now() - DAY;
   const seen = await env.DB.prepare('SELECT COUNT(DISTINCT share_id) AS n, SUM(share_id = ?) AS here FROM downloads WHERE user_id = ? AND at > ?').bind(shareId, member.id, since).first();

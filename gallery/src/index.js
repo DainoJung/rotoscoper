@@ -1,6 +1,6 @@
 import { KINDS, LIMITS, Refused, cleanManifest, cleanFiles, contentType, cookieOf, domainOf, keyOf, kindOf, parseRange, randomHex, safeNext, sameText, sandboxLabel, sandboxUrl, sha256, underSandbox } from './rules.js';
-import { allowCode, finishSignIn, memberOf, readyProviders, savedOf, signOut, startSignIn, toggleSave } from './members.js';
-import { sitesPage, sectionsPage, sitePage, adminPage, loginPage, messagePage, signinPage, savedPage } from './pages.js';
+import { allowCode, deleteMember, finishSignIn, memberOf, readyProviders, savedOf, signOut, startSignIn, toggleSave } from './members.js';
+import { sitesPage, sectionsPage, sitePage, adminPage, loginPage, messagePage, signinPage, savedPage, privacyPage } from './pages.js';
 
 const DAY = 24 * 3600 * 1000;
 const PER_PAGE = 24;
@@ -330,6 +330,11 @@ async function route(req, env) {
   if (parts[0] === 'auth' && parts.length === 2 && req.method === 'GET') return (await startSignIn(env, url, parts[1])) || html(messagePage('Not here', 'There is no such way to sign in.'), 404);
   if (parts[0] === 'auth' && parts.length === 3 && parts[2] === 'callback' && req.method === 'GET') return (await finishSignIn(req, env, url, parts[1])) || html(messagePage('Not here', 'There is no such way to sign in.'), 404);
   if (parts[0] === 'signout' && req.method === 'POST') return sameOrigin ? signOut(req, env) : new Response('wrong origin', { status: 403 });
+  if (parts[0] === 'account' && parts[1] === 'delete' && req.method === 'POST') {
+    if (!sameOrigin) return new Response('wrong origin', { status: 403 });
+    const member = await memberOf(req, env);
+    return member ? deleteMember(req, env, member) : redirect('/');
+  }
   if (parts[0] === 'api') {
     if (req.method === 'POST' && parts[1] === 'saves' && parts.length === 2) {
       if (!sameOrigin) return json({ error: 'wrong origin' }, 403);
@@ -362,6 +367,7 @@ async function route(req, env) {
     if (member) return redirect(next);
     return html(signinPage({ providers: readyProviders(env), next, failed: url.searchParams.has('failed') }), 200, { 'cache-control': 'no-store' });
   }
+  if (parts[0] === 'privacy' && parts.length === 1) return html(privacyPage({ member }));
   if (parts[0] === 'saved' && parts.length === 1) {
     if (!member) return redirect('/signin?next=/saved');
     const items = await listSaved(env, member);

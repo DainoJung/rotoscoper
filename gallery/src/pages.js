@@ -227,7 +227,21 @@ export function savedPage(items, { member }) {
     body: `<h1>Saved</h1><p class="lede">What you saved, newest first.</p>
 ${!sites && !sections ? '<p class="empty">Nothing saved yet. Press the bookmark on a site or a section to keep it here.</p>' : ''}
 ${sections ? `<h2>Sections</h2><div class="grid">${sections}</div>` : ''}
-${sites ? `<h2 style="margin-top:40px">Sites</h2><div class="grid">${sites}</div>` : ''}`,
+${sites ? `<h2 style="margin-top:40px">Sites</h2><div class="grid">${sites}</div>` : ''}
+<div class="note">Signed in as ${esc(member.email || member.name)}. <form method="post" action="/account/delete" style="display:inline" onsubmit="return confirm('Delete your account and everything you saved, for good?')"><button class="btn" style="padding:4px 12px;font-size:13px">Delete my account</button></form> · <a href="/privacy">Privacy</a></div>`,
+  });
+}
+
+export function privacyPage({ member }) {
+  return layout({
+    title: 'Privacy · rotoscoper gallery',
+    member,
+    here: '/privacy',
+    body: `<h1>Privacy</h1><div class="lede" style="max-width:680px">
+<p>When you sign in with GitHub or Google, the gallery keeps your name, email address and picture from that account, the sites and sections you save, and which rebuilds' code you opened in the last two days (for the daily limit). It uses them only to run your account. It sells and shares none of it, and sends you no email.</p>
+<p>When you send a rebuild with <code>roto share</code>, the gallery keeps what you send and a one-way hash of your network address, to limit how much one place can send. Nothing is public until it is reviewed.</p>
+<p>The gallery sets only the cookies that keep you signed in. It has no ads and no trackers.</p>
+<p>You can delete your account and everything kept about it at any time from the <a href="/saved">Saved</a> page. Questions go to <a href="https://github.com/DainoJung/rotoscoper/issues">rotoscoper's issues on GitHub</a>.</p></div>`,
   });
 }
 
@@ -240,7 +254,7 @@ export function signinPage({ providers, next, failed }) {
 <ul><li>Read and download the code of every rebuild</li><li>See every section of every site running</li><li>Save sites and sections to come back to</li></ul>
 ${failed ? '<p class="err">That sign-in did not go through. Try again.</p>' : ''}
 ${buttons || '<p class="err">Sign-in is not switched on yet.</p>'}
-<p class="fine">The gallery keeps your name, email and picture from the account you choose, to run your account, and nothing else.</p></div></div>`,
+<p class="fine">The gallery keeps your name, email and picture from the account you choose, to run your account, and nothing else. <a href="/privacy">Privacy</a></p></div></div>`,
   }).replace(/<a class="btn small dark" href="\/signin[^"]*">Sign in<\/a>/, '');
 }
 

@@ -220,9 +220,18 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     assert.strictEqual((await call(`/admin/shares/${id}`, { method: 'POST', headers: { ...admin, origin: base }, body: new URLSearchParams({ ...kinds, 'kind-1': 'nope' }) })).status, 400);
     assert.strictEqual((await call(`/admin/shares/${id}`, { method: 'POST', headers: { ...admin, origin: base }, body: new URLSearchParams(kinds) })).status, 303);
     assert.match(await (await call('/sections?type=faq')).text(), new RegExp(`/s/${id}#section-0`));
-    const left = await call('/signout', { method: 'POST', headers: { ...member, origin: base } });
+    assert.match(await (await call('/privacy')).text(), /Delete|delete/);
+    assert.strictEqual((await call('/account/delete', { method: 'POST', headers: { ...member, origin: 'https://evil.test' } })).status, 403);
+    const again = await signInWith('github');
+    await save(1, again);
+    const gone = await call('/account/delete', { method: 'POST', headers: { ...again, origin: base } });
+    assert.match(gone.headers.get('set-cookie'), /^__Host-roto_member=; .*Max-Age=0/);
+    assert.strictEqual((await call(`/f/${id}/code.tar.gz`, { headers: again })).status, 303);
+    assert.match(await (await call('/admin', { headers: admin })).text(), /Members<b>0<\/b>/);
+    const third = await signInWith('google');
+    const left = await call('/signout', { method: 'POST', headers: { ...third, origin: base } });
     assert.match(left.headers.get('set-cookie'), /^__Host-roto_member=; .*Max-Age=0/);
-    assert.strictEqual((await call(`/f/${id}/code.tar.gz`, { headers: member })).status, 303);
+    assert.strictEqual((await call(`/f/${id}/code.tar.gz`, { headers: third })).status, 303);
     const out = await call('/admin/logout', { method: 'POST', headers: { ...admin, origin: base } });
     assert.match(out.headers.get('set-cookie'), /Max-Age=0/);
 
