@@ -126,25 +126,44 @@ function blockDiffs(p, q, tol) {
   return checks.filter(([f, t]) => p[f] != null && q[f] != null && Math.abs(p[f] - q[f]) > t).map(([f]) => f);
 }
 
-function compareDumps(origText, rebuildText, tolerance = {}) {
+function diffDumps(origText, rebuildText, tolerance = {}) {
   const tol = { ...DEFAULT_TOL, ...tolerance };
-  const rows = ['| Section | Item | Original | Rebuild |', '|---|---|---|---|'];
+  const rows = [];
+  const add = (kind, text, gap = null) => rows.push({ kind, text, gap });
+  const gapOf = (p, q, fields) => Math.max(0, ...fields.filter((f) => p[f] != null && q[f] != null).map((f) => Math.abs(p[f] - q[f])));
   for (const [a, b] of alignSections(parseDump(origText), parseDump(rebuildText))) {
     if (!a || !b) {
       const s = a || b;
-      rows.push(`| ${s.name} | section | ${a ? `y${a.y} h${a.h}` : 'missing'} | ${b ? `y${b.y} h${b.h}` : 'missing'} |`);
+      add(a ? 'section-missing' : 'section-extra', `| ${s.name} | section | ${a ? `y${a.y} h${a.h}` : 'missing'} | ${b ? `y${b.y} h${b.h}` : 'missing'} |`);
       continue;
     }
-    if (Math.abs(a.h - b.h) > tol.size) rows.push(`| ${a.name} | height | ${a.h} | ${b.h} |`);
+    if (Math.abs(a.h - b.h) > tol.size) add('height', `| ${a.name} | height | ${a.h} | ${b.h} |`, Math.abs(a.h - b.h));
     const { pairs, missing, extra } = pairBlocks(a.blocks, b.blocks, Math.max(120, a.h * 0.25));
     pairs.sort(([p], [q]) => a.blocks.indexOf(p) - a.blocks.indexOf(q)).forEach(([p, q]) => {
       const d = blockDiffs(p, q, tol);
-      if (d.length) rows.push(`| ${a.name} | ${label(p, a.blocks.indexOf(p))} (${d.join(',')}) | ${fmt(p)} | ${fmt(q)} |`);
+      if (d.length) add('off', `| ${a.name} | ${label(p, a.blocks.indexOf(p))} (${d.join(',')}) | ${fmt(p)} | ${fmt(q)} |`, gapOf(p, q, ['x', 'y', 'w', 'h']));
     });
-    missing.forEach((p) => rows.push(`| ${a.name} | ${label(p, a.blocks.indexOf(p))} | ${fmt(p)} | missing |`));
-    extra.forEach((q) => rows.push(`| ${a.name} | ${label(q, b.blocks.indexOf(q))} (rebuild) | missing | ${fmt(q)} |`));
+    missing.forEach((p) => add('missing', `| ${a.name} | ${label(p, a.blocks.indexOf(p))} | ${fmt(p)} | missing |`));
+    extra.forEach((q) => add('extra', `| ${a.name} | ${label(q, b.blocks.indexOf(q))} (rebuild) | missing | ${fmt(q)} |`));
   }
-  return rows.length > 2 ? rows.join('\n') : 'No differences above tolerance.';
+  return rows;
 }
 
-module.exports = { parseDump, alignSections, pairBlocks, compareDumps, DEFAULT_TOL };
+function compareDumps(origText, rebuildText, tolerance = {}) {
+  const rows = diffDumps(origText, rebuildText, tolerance);
+  return rows.length ? ['| Section | Item | Original | Rebuild |', '|---|---|---|---|', ...rows.map((r) => r.text)].join('\n') : 'No differences above tolerance.';
+}
+
+/** Numbers only, for the run log and telemetry: how many rows of each kind, and the largest px gap among paired blocks. */
+function compareStats(origText, rebuildText, tolerance = {}) {
+  const rows = diffDumps(origText, rebuildText, tolerance);
+  const count = (k) => rows.filter((r) => r.kind === k).length;
+  const gaps = rows.filter((r) => r.kind === 'off').map((r) => r.gap);
+  return {
+    rows: rows.length, off: count('off'), missing: count('missing'), extra: count('extra'),
+    sections_missing: count('section-missing'), sections_extra: count('section-extra'), height_rows: count('height'),
+    max_gap_px: gaps.length ? Math.round(Math.max(...gaps)) : 0,
+  };
+}
+
+module.exports = { parseDump, alignSections, pairBlocks, diffDumps, compareDumps, compareStats, DEFAULT_TOL };

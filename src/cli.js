@@ -3,7 +3,7 @@ const path = require('path');
 const { parseArgs } = require('node:util');
 const { withPages, openPage, launch } = require('./browser.js');
 const { measure, scrollThrough } = require('./section-geometry.js');
-const { compareDumps } = require('./compare.js');
+const { compareDumps, compareStats, parseDump } = require('./compare.js');
 const { extract } = require('./motion-extract.js');
 const { scrollSequence } = require('./scroll-sequence.js');
 const { hoverProbe, hoverEffects } = require('./hover-probe.js');
@@ -16,6 +16,9 @@ const { runBench, table } = require('./bench.js');
 const { renderBenchImage } = require('./bench-image.js');
 const { buildPack, upload, describe } = require('./share.js');
 const { track, enabled, setEnabled, domainOf, offByEnv, NOTICE } = require('./telemetry.js');
+const runlog = require('./runlog.js');
+const measureCache = require('./measure-cache.js');
+const { buildReport } = require('./report.js');
 
 const BROWSER = {
   viewport: { type: 'string', default: 'desktop', help: 'desktop (1440x900), tablet (810x1080), phone (390x844) or WIDTHxHEIGHT' },
@@ -49,6 +52,13 @@ function emit(text, out) {
   fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
   fs.writeFileSync(out, text.endsWith('\n') ? text : `${text}\n`);
   process.stderr.write(`wrote ${out}\n`);
+}
+
+/** Numbers from a measure dump: what the run log keeps of it. */
+function dumpStats(dump) {
+  const sections = parseDump(dump);
+  const m = dump.match(/page height (\d+)/);
+  return { sections: sections.length, blocks: sections.reduce((a, s) => a + s.blocks.length, 0), page_height: m ? +m[1] : null };
 }
 
 function sideBySide(urls, results) {
@@ -95,28 +105,60 @@ const COMMANDS = {
       const [dump] = await withPages([positionals[0]], browserOptions(values),
         (page) => measure(page, { sectionSelector: values.sections || null, settleMs: +values.settle }));
       emit(dump, values.out);
+      return { ...dumpStats(dump), local: { url: positionals[0] } };
     },
   },
   compare: {
-    usage: 'compare <original> <rebuild>',
-    summary: 'Table of layout differences; each side is a URL to measure or a saved measure dump',
+    usage: 'compare <original> <rebuild> [--viewport desktop,tablet,phone]',
+    summary: 'Table of layout differences; each side is a URL to measure or a saved measure dump. Several viewports run at once',
     options: {
       ...BROWSER, ...OUT,
+      viewport: { type: 'string', default: 'desktop', help: 'desktop, tablet, phone or WIDTHxHEIGHT; several, comma-separated, are measured at once' },
       sections: { type: 'string', help: 'CSS selector for the sections (used on both sides)' },
       settle: { type: 'string', default: '1000', help: 'ms to let each section settle in view' },
       tol: { type: 'string', default: '4', help: 'px tolerance for position and size' },
       'font-tol': { type: 'string', default: '0.5', help: 'px tolerance for font size' },
       'radius-tol': { type: 'string', default: '1', help: 'px tolerance for corner radius' },
+      fresh: { type: 'boolean', default: false, help: 'measure the original again instead of reusing its measurement from the last 12 hours' },
     },
     async run({ positionals, values }) {
       need(positionals, 2, this.usage);
       const sides = positionals.slice(0, 2);
-      const urls = sides.filter(isUrl);
-      const measured = urls.length
-        ? await withPages(urls, browserOptions(values), (page) => measure(page, { sectionSelector: values.sections || null, settleMs: +values.settle }))
-        : [];
-      const [a, b] = sides.map((s) => (isUrl(s) ? measured[urls.indexOf(s)] : fs.readFileSync(s, 'utf8')));
-      emit(compareDumps(a, b, { pos: +values.tol, size: +values.tol, font: +values['font-tol'], radius: +values['radius-tol'] }), values.out);
+      const viewports = String(values.viewport).split(',').map((v) => v.trim()).filter(Boolean);
+      const tol = { pos: +values.tol, size: +values.tol, font: +values['font-tol'], radius: +values['radius-tol'] };
+      const measureOpts = { sectionSelector: values.sections || null, settleMs: +values.settle };
+      const one = async (viewport) => {
+        const opts = { ...browserOptions(values), viewport };
+        const side = async (s, i) => {
+          if (!isUrl(s)) return { dump: fs.readFileSync(s, 'utf8'), cached: null };
+          // The original does not change between rounds: reuse its measurement (spec/.roto/cache) unless --fresh.
+          const key = i === 0 ? { url: s, viewport, ...measureOpts } : null;
+          const hit = key && !values.fresh ? measureCache.get(key) : null;
+          if (hit) return { dump: hit.dump, cached: hit.at };
+          const [dump] = await withPages([s], opts, (page) => measure(page, measureOpts));
+          if (key) measureCache.put(key, dump);
+          return { dump, cached: null };
+        };
+        const [a, b] = await Promise.all(sides.map(side));
+        return { viewport, a, b, table: compareDumps(a.dump, b.dump, tol), stats: compareStats(a.dump, b.dump, tol) };
+      };
+      const results = await Promise.all(viewports.map(one));
+      const line = (r) => `${r.viewport}: ${r.stats.rows ? `${r.stats.rows} rows, largest gap ${r.stats.max_gap_px}px` : 'clean'}${r.a.cached ? ` (original measured ${r.a.cached.slice(11, 16)} UTC; --fresh to measure it again)` : ''}`;
+      if (results.length === 1) {
+        emit(results[0].table, values.out);
+        if (results[0].a.cached) process.stderr.write(`original measured ${results[0].a.cached} (reused; --fresh to measure it again)\n`);
+      } else {
+        emit(results.map((r) => `## ${r.viewport}\n\n${r.table}`).join('\n\n'), values.out);
+        if (values.out) console.log(results.map(line).join('\n'));
+      }
+      const sum = (k) => results.reduce((acc, r) => acc + (r.stats[k] || 0), 0);
+      return {
+        rows: sum('rows'), off: sum('off'), missing: sum('missing'), extra: sum('extra'),
+        sections_missing: sum('sections_missing'), sections_extra: sum('sections_extra'), height_rows: sum('height_rows'),
+        max_gap_px: Math.max(...results.map((r) => r.stats.max_gap_px)), viewports: results.length,
+        original_cached: results.filter((r) => r.a.cached).length,
+        local: { original: sides[0], rebuild: sides[1], per_viewport: Object.fromEntries(results.map((r) => [r.viewport, r.stats])) },
+      };
     },
   },
   scroll: {
@@ -183,7 +225,9 @@ const COMMANDS = {
       if (!values.anchor) throw new Error(`usage: roto ${this.usage}`);
       const [a, b] = positionals.slice(0, 2).map((f) => JSON.parse(fs.readFileSync(f, 'utf8')));
       const anchor = values['class-gone'] ? { label: values.anchor, classGone: values['class-gone'] } : { label: values.anchor };
-      emit(compareTraces(a, b, { anchor, offsets: numbers(values.offsets, 'offsets'), tolPx: +values.tol }), values.out);
+      const diff = compareTraces(a, b, { anchor, offsets: numbers(values.offsets, 'offsets'), tolPx: +values.tol });
+      emit(diff, values.out);
+      return { rows: diff.split('\n').filter((l) => /^\| \d/.test(l)).length, anchor_found: !/^anchor not found/.test(diff), local: { files: positionals.slice(0, 2) } };
     },
   },
   frames: {
@@ -310,6 +354,10 @@ const COMMANDS = {
         const manifest = await collectAssets(openPage, browser, positionals[0], { viewport: values.viewport, sectionSelector: values.section, dir: values.dir });
         emit(JSON.stringify(manifest, null, 2), values.out);
         console.log(summary(manifest));
+        return {
+          images: (manifest.images || []).length, fonts: (manifest.fonts || []).length, videos: (manifest.videos || []).length,
+          failed: (manifest.failed || []).length, local: { url: positionals[0], dir: values.dir },
+        };
       } finally {
         await browser.close();
       }
@@ -348,6 +396,27 @@ const COMMANDS = {
       const { url } = await upload(values.out);
       process.stderr.write(`Sent. It shows at ${url} once it is reviewed.\n`);
       return { ...base, shared: true };
+    },
+  },
+  report: {
+    usage: 'report [--out spec/report.md]',
+    summary: 'What the rebuild took: compare rounds per page, what is still off, time, failures and, under Claude Code, tokens (from the run log)',
+    options: {
+      ...OUT,
+      log: { type: 'string', help: 'run log to read (default spec/.roto/runs.jsonl)' },
+      session: { type: 'string', help: 'Claude Code session id to count tokens for besides those in the log (default: the current session)' },
+      'skip-tokens': { type: 'boolean', default: false, help: 'do not read Claude Code session files' },
+    },
+    async run({ values }) {
+      const file = values.log ? require('path').resolve(values.log) : runlog.logPath();
+      if (!file) throw new Error('no run log here: run roto from the rebuild project (the folder with spec/), or pass --log <file>');
+      const records = runlog.read(file);
+      const { markdown, summary } = buildReport(records, {
+        session: values.session || process.env.CLAUDE_CODE_SESSION_ID || null, tokens: !values['skip-tokens'],
+      });
+      emit(markdown, values.out);
+      const originals = records.filter((r) => r.command === 'compare' && r.local).map((r) => r.local.original);
+      return { ...summary, domains: [...new Set(originals.map(domainOf).filter(Boolean))], local: null };
     },
   },
   telemetry: {
@@ -404,15 +473,30 @@ async function main(argv) {
   const options = Object.fromEntries(Object.entries(command.options).map(([k, { help: _h, ...o }]) => [k, o]));
   const { positionals, values } = parseArgs({ args: rest, options, allowPositionals: true });
   const started = Date.now();
-  let ok = false, extra = {};
+  let ok = false, extra = {}, failure = null;
   try {
     extra = (await command.run({ positionals, values })) || {};
     ok = true;
+  } catch (e) {
+    failure = e;
+    throw e;
   } finally {
+    const { local, ...stats } = extra;
+    const ms = Date.now() - started;
+    const errorKind = failure ? runlog.errorKind(failure) : null;
+    if (!['telemetry', 'report'].includes(name)) {
+      // Local only: full arguments and the error message stay in spec/.roto/runs.jsonl on this machine.
+      runlog.append({
+        ts: new Date(started).toISOString(), v: require('../package.json').version, session: process.env.CLAUDE_CODE_SESSION_ID || null,
+        command: name, ok, ms, viewport: values.viewport || null, args: positionals, out: values.out || null,
+        stats, local: local || null, error_kind: errorKind, error: failure ? String(failure.message).slice(0, 300) : null,
+      });
+    }
     if (name !== 'telemetry') {
       await track('roto_command', {
-        command: name, ok, duration_ms: Date.now() - started, viewport: values.viewport || null,
-        domains: [...new Set(positionals.map(domainOf).filter(Boolean))], ...extra,
+        command: name, ok, duration_ms: ms, viewport: values.viewport || null, error_kind: errorKind,
+        agent: process.env.CLAUDECODE ? 'claude-code' : null,
+        domains: [...new Set(positionals.map(domainOf).filter(Boolean))], ...stats,
       });
     }
   }
