@@ -104,6 +104,8 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
       assert.strictEqual(stray.status, 308);
       assert.strictEqual(stray.headers.location, `http://localhost:${PORT}/admin?x=1`);
     }
+    const oldAddress = await onHost('rotoscoper-gallery.someone.workers.dev', `/api/shares/${id}/finish`, { authorization: `Bearer ${token}` }, 'POST');
+    assert.strictEqual(oldAddress.status, 409, 'the CLI\'s old address takes uploads itself, as a redirect would drop their token');
     assert.strictEqual((await onHost(`p-${id}-0000000000000000.localhost`, '/')).status, 404);
     assert.strictEqual((await call(`/f/${id}/code.tar.gz`)).status, 404);
     assert.ok(!(await (await call('/')).text()).includes(id));

@@ -320,7 +320,7 @@ async function route(req, env) {
   const label = sandboxLabel(url.hostname, env.SANDBOX);
   if (label) return sandbox(req, env, label, url);
   const elsewhere = underSandbox(url.hostname, env.SANDBOX) || url.hostname.endsWith('.workers.dev');
-  if (elsewhere && url.hostname !== new URL(env.GALLERY_ORIGIN || url.origin).hostname) {
+  if (elsewhere && !url.pathname.startsWith('/api/') && url.hostname !== new URL(env.GALLERY_ORIGIN || url.origin).hostname) {
     return env.GALLERY_ORIGIN ? Response.redirect(`${env.GALLERY_ORIGIN}${url.pathname}${url.search}`, 308) : new Response('not found', { status: 404 });
   }
   const parts = url.pathname.split('/').filter(Boolean);
