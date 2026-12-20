@@ -1,7 +1,7 @@
 export const LIMITS = {
   sections: 30,
   siteFiles: 3000,
-  perIpPerDay: 10,
+  perIpPerDay: 150,
   perDay: 300,
   bytes: { jpg: 5 * 2 ** 20, source: 10 * 2 ** 20, code: 60 * 2 ** 20, site: 25 * 2 ** 20, total: 200 * 2 ** 20 },
 };
