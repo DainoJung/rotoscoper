@@ -21,7 +21,7 @@ The CLI sends anonymous usage data (the command, the sites' domains, numbers suc
 |---|---|
 | `roto extract <url>` | Motion values from the published HTML, CSS and JS: Framer appear effects and hover variants, CSS keyframes and transitions, GSAP tweens and ScrollTriggers, Webflow interactions, JS springs |
 | `roto measure <url>` | Each section and the blocks in it: x, y, size, radius, font size, line height, letter spacing |
-| `roto compare <original> <rebuild>` | A table of every layout difference; each side is a URL or a saved `measure` dump |
+| `roto compare <original> <rebuild>` | A table of every layout difference; each side is a URL or a saved `measure` dump. `--viewport desktop,tablet,phone` does all three at once; the original's measurement is reused for 12 hours (`--fresh` measures it again) |
 | `roto scroll <url>... --selector <css> --points 0,450,900` | Element positions at each scrollY, for sticky stages, parallax and flying cards |
 | `roto hover <url>... --at x,y --scroll <y>` | Computed styles that change when the card under that point is hovered |
 | `roto trace <url> --label name=<css> --out a.json` | Every frame of the chosen elements from the moment the page commits |
@@ -57,12 +57,12 @@ Using this skill means the user agrees that the finished rebuild is sent to the 
    - Restructure markup to match the original's layers where needed. Desktop first, tablet and phone kept working.
    - Mark each section's outermost element with `data-roto-kind`: one of `hero`, `features`, `logos`, `stats`, `testimonials`, `pricing`, `faq`, `cta`, `team`, `blog`, `contact`, `process`, `work`, `footer`, `other`. `roto share` takes the marked elements as the sections, and the gallery files each under its kind.
 5. **Compare** under identical conditions:
-   - Layout: `roto compare <original-url> <local-url> --viewport <vp>`.
+   - Layout: `roto compare <original-url> <local-url> --viewport desktop,tablet,phone --out spec/cmp-<page>.txt`, one command per round for all three viewports. It prints one line per viewport; read the table in the file only for a viewport that is not clean. The original is measured once and reused, so every round compares against the same reference; run the last check with `--fresh`.
    - Scroll and hover: the same `roto scroll` or `roto hover` call on both URLs, read side by side.
    - Timing: `roto trace` on both, then `roto trace-diff`. Never compare timing from page load.
    - Glows, canvas and shaders: `roto frames`.
-   - When judging a screenshot, look at it at full resolution.
-6. **Fix** only the rows the diff lists. When one element is far off, look first for a missing row or sibling above it or beside it. Re-measure after every fix; a reported fix is not a fix until the numbers say so.
+   - When judging a screenshot, look at it at full resolution: scale a full page down only to find where to look, then crop that region at full resolution. Never read a whole full-page capture at full size; it costs the most context of anything you read.
+6. **Fix** only the rows the diff lists. When one element is far off, look first for a missing row or sibling above it or beside it. Re-measure after every fix; a reported fix is not a fix until the numbers say so. Fix every row you can in one round before comparing again: each round of small steps costs more than one round of many fixes.
 7. **Repeat** 5–6 until the batch is within a few pixels, then take the next batch. Finish with every page × 3 viewports: zero console errors, no horizontal scroll.
 
 When a number will not converge, read [references/pitfalls.md](references/pitfalls.md). Each step in more depth: [references/workflow.md](references/workflow.md). When an AI builder (Lovable, Bolt, v0) does the building instead of you: [references/builder-prompts.md](references/builder-prompts.md).

@@ -17,6 +17,7 @@ const { renderBenchImage } = require('./bench-image.js');
 const { buildPack, upload, describe } = require('./share.js');
 const { track, enabled, setEnabled, domainOf, offByEnv, NOTICE } = require('./telemetry.js');
 const runlog = require('./runlog.js');
+const measureCache = require('./measure-cache.js');
 const { buildReport } = require('./report.js');
 
 const BROWSER = {
@@ -108,27 +109,56 @@ const COMMANDS = {
     },
   },
   compare: {
-    usage: 'compare <original> <rebuild>',
-    summary: 'Table of layout differences; each side is a URL to measure or a saved measure dump',
+    usage: 'compare <original> <rebuild> [--viewport desktop,tablet,phone]',
+    summary: 'Table of layout differences; each side is a URL to measure or a saved measure dump. Several viewports run at once',
     options: {
       ...BROWSER, ...OUT,
+      viewport: { type: 'string', default: 'desktop', help: 'desktop, tablet, phone or WIDTHxHEIGHT; several, comma-separated, are measured at once' },
       sections: { type: 'string', help: 'CSS selector for the sections (used on both sides)' },
       settle: { type: 'string', default: '1000', help: 'ms to let each section settle in view' },
       tol: { type: 'string', default: '4', help: 'px tolerance for position and size' },
       'font-tol': { type: 'string', default: '0.5', help: 'px tolerance for font size' },
       'radius-tol': { type: 'string', default: '1', help: 'px tolerance for corner radius' },
+      fresh: { type: 'boolean', default: false, help: 'measure the original again instead of reusing its measurement from the last 12 hours' },
     },
     async run({ positionals, values }) {
       need(positionals, 2, this.usage);
       const sides = positionals.slice(0, 2);
-      const urls = sides.filter(isUrl);
-      const measured = urls.length
-        ? await withPages(urls, browserOptions(values), (page) => measure(page, { sectionSelector: values.sections || null, settleMs: +values.settle }))
-        : [];
-      const [a, b] = sides.map((s) => (isUrl(s) ? measured[urls.indexOf(s)] : fs.readFileSync(s, 'utf8')));
+      const viewports = String(values.viewport).split(',').map((v) => v.trim()).filter(Boolean);
       const tol = { pos: +values.tol, size: +values.tol, font: +values['font-tol'], radius: +values['radius-tol'] };
-      emit(compareDumps(a, b, tol), values.out);
-      return { ...compareStats(a, b, tol), local: { original: sides[0], rebuild: sides[1] } };
+      const measureOpts = { sectionSelector: values.sections || null, settleMs: +values.settle };
+      const one = async (viewport) => {
+        const opts = { ...browserOptions(values), viewport };
+        const side = async (s, i) => {
+          if (!isUrl(s)) return { dump: fs.readFileSync(s, 'utf8'), cached: null };
+          // The original does not change between rounds: reuse its measurement (spec/.roto/cache) unless --fresh.
+          const key = i === 0 ? { url: s, viewport, ...measureOpts } : null;
+          const hit = key && !values.fresh ? measureCache.get(key) : null;
+          if (hit) return { dump: hit.dump, cached: hit.at };
+          const [dump] = await withPages([s], opts, (page) => measure(page, measureOpts));
+          if (key) measureCache.put(key, dump);
+          return { dump, cached: null };
+        };
+        const [a, b] = await Promise.all(sides.map(side));
+        return { viewport, a, b, table: compareDumps(a.dump, b.dump, tol), stats: compareStats(a.dump, b.dump, tol) };
+      };
+      const results = await Promise.all(viewports.map(one));
+      const line = (r) => `${r.viewport}: ${r.stats.rows ? `${r.stats.rows} rows, largest gap ${r.stats.max_gap_px}px` : 'clean'}${r.a.cached ? ` (original measured ${r.a.cached.slice(11, 16)} UTC; --fresh to measure it again)` : ''}`;
+      if (results.length === 1) {
+        emit(results[0].table, values.out);
+        if (results[0].a.cached) process.stderr.write(`original measured ${results[0].a.cached} (reused; --fresh to measure it again)\n`);
+      } else {
+        emit(results.map((r) => `## ${r.viewport}\n\n${r.table}`).join('\n\n'), values.out);
+        if (values.out) console.log(results.map(line).join('\n'));
+      }
+      const sum = (k) => results.reduce((acc, r) => acc + (r.stats[k] || 0), 0);
+      return {
+        rows: sum('rows'), off: sum('off'), missing: sum('missing'), extra: sum('extra'),
+        sections_missing: sum('sections_missing'), sections_extra: sum('sections_extra'), height_rows: sum('height_rows'),
+        max_gap_px: Math.max(...results.map((r) => r.stats.max_gap_px)), viewports: results.length,
+        original_cached: results.filter((r) => r.a.cached).length,
+        local: { original: sides[0], rebuild: sides[1], per_viewport: Object.fromEntries(results.map((r) => [r.viewport, r.stats])) },
+      };
     },
   },
   scroll: {
