@@ -6,7 +6,11 @@
  * are, how many compare rounds a rebuild takes, how close it ends and how
  * many tokens it costs. The weekly review agent reads it (scripts/usage-review.md).
  *
- *   POSTHOG_PERSONAL_API_KEY=phx_... POSTHOG_PROJECT_ID=12345 node scripts/usage-review.js [--days 7] [--out digest.md] [--domains]
+ *   POSTHOG_PROJECT_ID=12345 [POSTHOG_PERSONAL_API_KEY=phx_...] node scripts/usage-review.js [--days 7] [--out digest.md] [--domains]
+ *
+ * The key is a personal API key with query:read. In a Claude Code cloud environment, store it as a
+ * network secret for us.posthog.com instead: the proxy adds the Authorization header, so the agent
+ * never sees the key and POSTHOG_PERSONAL_API_KEY stays unset.
  *
  * The digest holds aggregates only. Site domains are left out unless --domains
  * is given: never paste them into a public pull request.
@@ -61,7 +65,7 @@ const QUERIES = {
 async function hogql(query, { host, project, key }) {
   const res = await fetch(`${host}/api/projects/${project}/query/`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), 'Content-Type': 'application/json' },
     body: JSON.stringify({ query: { kind: 'HogQLQuery', query } }),
   });
   if (!res.ok) throw new Error(`PostHog query failed: ${res.status} ${(await res.text()).slice(0, 300)}`);
@@ -98,7 +102,7 @@ async function main() {
     host: (process.env.POSTHOG_HOST || 'https://us.posthog.com').replace(/\/$/, ''),
     project: process.env.POSTHOG_PROJECT_ID, key: process.env.POSTHOG_PERSONAL_API_KEY,
   };
-  if (!conn.project || !conn.key) throw new Error('set POSTHOG_PERSONAL_API_KEY (a personal API key with query:read) and POSTHOG_PROJECT_ID');
+  if (!conn.project) throw new Error('set POSTHOG_PROJECT_ID, and either POSTHOG_PERSONAL_API_KEY (a personal API key with query:read) or a network secret that adds it');
   const parts = [`# rotoscoper usage, last ${days} days (${new Date().toISOString().slice(0, 10)})`];
   for (const n of names) parts.push(`## ${TITLES[n]}\n\n${table(await hogql(QUERIES[n](days), conn))}`);
   const text = parts.join('\n\n') + '\n';
