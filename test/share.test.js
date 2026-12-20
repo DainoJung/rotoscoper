@@ -169,9 +169,9 @@ test('sections the agent marked are the sections, with its kinds; the rest get a
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
     const block = (inner, attrs = '') => `<section ${attrs} style="height:400px">${inner}</section>`;
-    const marked = block('<h2>Welcome</h2>', 'data-roto-kind="hero"') + block('<h2>What we do</h2><div data-roto-kind="cta">x</div>', 'data-roto-kind="Features"') + `<div style="height:300px"></div>` + block('<h2>Cost</h2>', 'data-roto-kind="pricing"');
-    await page.setContent(`<body style="margin:0">${marked}</body>`);
-    assert.deepStrictEqual((await sectionsOf(page, null)).map((s) => [s.name, s.kind]), [['Welcome', 'hero'], ['What we do', 'features'], ['Cost', 'pricing']]);
+    const marked = block('<h2>Welcome</h2>', 'data-roto-kind="hero"') + block('<h2>What we do</h2><div data-roto-kind="cta">x</div>', 'data-roto-kind="Features"') + block('<h2>Left unmarked</h2>') + block('<h2>Cost</h2>', 'data-roto-kind="pricing"');
+    await page.setContent(`<body style="margin:0"><main>${marked}</main></body>`);
+    assert.deepStrictEqual((await sectionsOf(page, null)).map((s) => [s.name, s.kind]), [['Welcome', 'hero'], ['What we do', 'features'], ['Left unmarked', null], ['Cost', 'pricing']]);
 
     const plain = block('<h1>Build faster</h1>')
       + block('<h2>Choose yours</h2><p>$9 / mo</p><p>$29 / mo</p>')
