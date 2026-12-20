@@ -243,7 +243,7 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     const left = await call('/signout', { method: 'POST', headers: { ...third, origin: base } });
     assert.match(left.headers.get('set-cookie'), /^__Host-roto_member=; .*Max-Age=0/);
     assert.strictEqual((await call(`/f/${id}/code.tar.gz`, { headers: third })).status, 303);
-    assert.match(await (await call('/terms')).text(), /right to share it/);
+    assert.match(await (await call('/terms')).text(), /rotoscoper skill means you agree/);
     assert.strictEqual((await call(`/admin/shares/${id}`, { method: 'POST', headers: { ...admin, origin: base }, body: new URLSearchParams({ action: 'block' }) })).status, 303);
     assert.strictEqual((await call(`/s/${id}`)).status, 404);
     const again2 = await call('/api/shares', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ manifest, files }) });

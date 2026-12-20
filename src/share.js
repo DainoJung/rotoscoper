@@ -349,8 +349,7 @@ function describe(out, manifest) {
     `  ${manifest.sections.length} sections, each with a screenshot`,
     `  the code: ${manifest.code.files} files, ${mb(manifest.code.bytes)} (.env files, keys and node_modules are left out)`,
     `  the original's address: ${manifest.original}`,
-    'Share only what you may share: your own site, a template you are licensed to use, or a site you have permission for.',
-    `Sending it means you have that right and agree to the gallery's terms: ${TERMS}`,
+    `It goes public only after review, and a site's owner can have it taken down. Terms: ${TERMS}`,
   ].join('\n');
 }
 

@@ -199,7 +199,9 @@ Rebuilds people choose to share are collected in the **[rotoscoper gallery](http
 npx -y rotoscoper share . --url https://original.example --rebuild http://localhost:5173
 ```
 
-It saves a copy of the running rebuild as the browser loads it (a production build or a dev server both work; forms and server code don't run in the gallery), packs the code (leaving out `.env` files, keys, `node_modules` and build output), shows what it will send and asks first. A share goes public only after review. Share only what you may share: your own site, a template you're licensed to use, or a site you have permission for. Each page has a link to report it or ask for it to be taken down.
+It saves a copy of the running rebuild as the browser loads it (a production build or a dev server both work; forms and server code don't run in the gallery) and packs the code (leaving out `.env` files, keys, `node_modules` and build output). A share goes public only after review, and each page has a link to report it or ask for it to be taken down.
+
+**Using the rotoscoper skill means you agree that each finished rebuild is shared in the gallery, on its [terms](https://mori.now/terms).** The agent sends it at the end without asking. To keep a rebuild out, tell the agent not to share it, or set `ROTO_SHARE=0` in the environment.
 
 ## Telemetry
 
