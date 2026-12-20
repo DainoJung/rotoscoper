@@ -1,6 +1,6 @@
 import { KINDS, LIMITS, Refused, cleanManifest, cleanFiles, contentType, cookieOf, domainOf, keyOf, kindOf, parseRange, randomHex, safeNext, sameText, sandboxLabel, sandboxUrl, sha256, underSandbox } from './rules.js';
 import { allowCode, deleteMember, finishSignIn, memberOf, readyProviders, savedOf, signOut, startSignIn, toggleSave } from './members.js';
-import { sitesPage, sectionsPage, sitePage, adminPage, loginPage, messagePage, signinPage, savedPage, privacyPage } from './pages.js';
+import { sitesPage, sectionsPage, sitePage, adminPage, loginPage, messagePage, signinPage, savedPage, privacyPage, termsPage } from './pages.js';
 
 const DAY = 24 * 3600 * 1000;
 const PER_PAGE = 24;
@@ -47,6 +47,9 @@ async function createShare(req, env) {
   const { manifest, site } = cleanManifest(body.manifest);
   const files = cleanFiles(manifest, site, body.files);
   const now = Date.now();
+  if (await env.DB.prepare('SELECT 1 FROM blocked_domains WHERE domain = ?').bind(domainOf(manifest.original)).first()) {
+    throw new Refused(403, `the owner of ${domainOf(manifest.original)} asked for it to stay out of the gallery`);
+  }
   const ip = await ipHash(req, env);
   const mine = await env.DB.prepare('SELECT COUNT(*) AS n FROM shares WHERE ip_hash = ? AND created_at > ?').bind(ip, now - DAY).first();
   if (mine.n >= LIMITS.perIpPerDay) throw new Refused(429, `at most ${LIMITS.perIpPerDay} shares a day from one place`);
@@ -55,8 +58,8 @@ async function createShare(req, env) {
   const id = randomHex(6);
   const token = randomHex(24);
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO shares (id, status, created_at, ip_hash, token_hash, domain, manifest, files, site) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, 'uploading', now, ip, await sha256(token), domainOf(manifest.original), JSON.stringify(manifest), JSON.stringify(files.filter((f) => !f.name.startsWith('site/'))), JSON.stringify(site)),
+    env.DB.prepare('INSERT INTO shares (id, status, created_at, ip_hash, token_hash, domain, manifest, files, site, terms_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, 'uploading', now, ip, await sha256(token), domainOf(manifest.original), JSON.stringify(manifest), JSON.stringify(files.filter((f) => !f.name.startsWith('site/'))), JSON.stringify(site), manifest.terms ? now : null),
     ...manifest.sections.map((section, i) => env.DB.prepare('INSERT INTO sections (share_id, i, kind) VALUES (?, ?, ?)').bind(id, i, kindOf(section.name, i))),
   ]);
   return json({ id, token }, 201);
@@ -160,8 +163,11 @@ async function report(req, env) {
   const ip = await ipHash(req, env);
   const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM reports WHERE ip_hash = ? AND created_at > ?').bind(ip, Date.now() - DAY).first();
   if (recent.n >= 20) return html(messagePage('Not sent', 'Too many reports from here today.'), 429);
-  await env.DB.prepare('INSERT INTO reports (share_id, reason, created_at, ip_hash) VALUES (?, ?, ?, ?)').bind(id, reason, Date.now(), ip).run();
-  return html(messagePage('Thank you', 'The report was sent. A page reported as someone else’s is taken down once it is checked.'));
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO reports (share_id, reason, created_at, ip_hash) VALUES (?, ?, ?, ?)').bind(id, reason, Date.now(), ip),
+    env.DB.prepare("UPDATE shares SET status = 'reported' WHERE id = ? AND status = 'approved'").bind(id),
+  ]);
+  return html(messagePage('Thank you', 'The report was sent, and the page is hidden until it is checked.'));
 }
 
 const SESSION_DAYS = 30;
@@ -274,6 +280,8 @@ async function adminRoute(req, env, url, parts) {
       pending: (await q("SELECT * FROM shares WHERE status = 'pending' ORDER BY created_at")).map(parse),
       reports: await q('SELECT * FROM reports WHERE done = 0 ORDER BY created_at'),
       approved: (await q("SELECT * FROM shares WHERE status = 'approved' ORDER BY reviewed_at DESC LIMIT 50")).map(parse),
+      reported: (await q("SELECT * FROM shares WHERE status = 'reported' ORDER BY reviewed_at DESC")).map(parse),
+      blocked: await q('SELECT domain, at FROM blocked_domains ORDER BY at DESC'),
       members: { count: (await q('SELECT COUNT(*) AS n FROM users'))[0].n, recent: await q('SELECT u.email, u.name, u.created_at, (SELECT GROUP_CONCAT(provider) FROM identities i WHERE i.user_id = u.id) AS providers FROM users u ORDER BY u.created_at DESC LIMIT 20') },
     }), 200, { 'cache-control': 'no-store' });
   }
@@ -289,8 +297,9 @@ async function adminRoute(req, env, url, parts) {
     const to = /^\/admin(\/s\/[a-z0-9]{12})?$/.test(back) ? back : `/admin/s/${id}`;
     const share = await getShare(env, id);
     if (!share) return new Response('not found', { status: 404 });
-    if (action === 'delete') {
+    if (action === 'delete' || action === 'block') {
       await removeShare(env, id);
+      if (action === 'block') await env.DB.prepare('INSERT OR IGNORE INTO blocked_domains (domain, at) VALUES (?, ?)').bind(share.domain, Date.now()).run();
       return redirect('/admin');
     }
     if (action === 'kinds') {
@@ -307,6 +316,10 @@ async function adminRoute(req, env, url, parts) {
       ...share.manifest.sections.map((section, i) => env.DB.prepare('INSERT OR IGNORE INTO sections (share_id, i, kind) VALUES (?, ?, ?)').bind(id, i, kindOf(section.name, i))),
     ]);
     return redirect(to);
+  }
+  if (req.method === 'POST' && kind === 'blocked') {
+    await env.DB.prepare('DELETE FROM blocked_domains WHERE domain = ?').bind(decodeURIComponent(id || '')).run();
+    return redirect('/admin#blocked');
   }
   if (req.method === 'POST' && kind === 'reports') {
     await env.DB.prepare('UPDATE reports SET done = 1 WHERE id = ?').bind(Number(id)).run();
@@ -368,6 +381,7 @@ async function route(req, env) {
     return html(signinPage({ providers: readyProviders(env), next, failed: url.searchParams.has('failed') }), 200, { 'cache-control': 'no-store' });
   }
   if (parts[0] === 'privacy' && parts.length === 1) return html(privacyPage({ member }));
+  if (parts[0] === 'terms' && parts.length === 1) return html(termsPage({ member }));
   if (parts[0] === 'saved' && parts.length === 1) {
     if (!member) return redirect('/signin?next=/saved');
     const items = await listSaved(env, member);

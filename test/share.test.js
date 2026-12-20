@@ -93,7 +93,11 @@ test('a pack holds the running page as the browser got it, and is sent with its 
     const rebuild = `http://localhost:${server.address().port}/?smooth`;
     const manifest = await buildPack({ dir, original: 'https://www.example.com/', rebuild, out, settleMs: 200, version: '9.9.9' });
     assert.strictEqual(manifest.format, 2);
-    assert.strictEqual(manifest.code.files, 1);
+    assert.strictEqual(manifest.code.files, 2);
+    assert.strictEqual(manifest.terms, 'https://mori.now/terms');
+    const packed = spawnSync('tar', ['-xzOf', path.join(out, 'code.tar.gz'), 'ROTOSCOPER-NOTICE.md'], { encoding: 'utf8' }).stdout;
+    assert.match(packed, /rebuild of https:\/\/www\.example\.com\/[\s\S]*belong to its owners[\s\S]*https:\/\/mori\.now\/terms/);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(out, 'code.json'), 'utf8')).files[0].text, packed);
     assert.strictEqual(manifest.site.entry, '/?smooth');
     const byPath = new Map(manifest.site.files.map((f) => [f.path, f]));
     assert.strictEqual(byPath.get('/?smooth').type, 'text/html');

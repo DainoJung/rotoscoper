@@ -67,6 +67,7 @@ export function cleanManifest(m) {
       source: 'code.json',
       sections,
       entry: site.entry,
+      ...(typeof m.terms === 'string' && /^https:\/\/[^\s]{1,200}\/terms$/.test(m.terms) ? { terms: m.terms } : {}),
     },
     site: files,
   };

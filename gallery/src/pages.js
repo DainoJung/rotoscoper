@@ -53,7 +53,7 @@ details{margin-top:10px}summary{cursor:pointer}textarea{width:100%;max-width:520
 .item .acts{display:flex;flex-direction:column;gap:8px;min-width:120px}.item .acts form{margin:0}.item .acts .btn{width:100%;justify-content:center}
 .queue .empty{padding:18px 20px;text-align:left;border:1px dashed var(--line);border-radius:14px;margin:0}
 .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line)}
-.pill.pending{background:#fff4d6;color:#7a5600;border-color:#f3dc9b}.pill.approved{background:#dcf5e3;color:#14612f;border-color:#a8dfb9}.pill.rejected{background:#fde2e1;color:#8f1d19;border-color:#f3b3b0}
+.pill.reported{background:#fde2e1;color:#8f1d19;border-color:#f3b3b0}.pill.pending{background:#fff4d6;color:#7a5600;border-color:#f3dc9b}.pill.approved{background:#dcf5e3;color:#14612f;border-color:#a8dfb9}.pill.rejected{background:#fde2e1;color:#8f1d19;border-color:#f3b3b0}
 .reviewbar{position:sticky;top:12px;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:8px 0 8px;box-shadow:0 8px 24px rgba(0,0,0,.06)}
 .reviewbar form{display:flex;gap:8px;margin:0 0 0 auto}
 .report{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
@@ -78,6 +78,8 @@ details{margin-top:10px}summary{cursor:pointer}textarea{width:100%;max-width:520
 .files button:hover{background:var(--bg)}.files button.on{background:var(--accent);color:var(--bg)}
 .source{margin:0;overflow:auto;padding:16px 18px;font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;background:#0d0d0d;color:#e8e8e8;white-space:pre;tab-size:2}
 @media (max-width:820px){.section{grid-template-columns:1fr}.code{grid-template-columns:1fr;height:auto}.files{max-height:200px;border-right:0;border-bottom:1px solid var(--line)}.source{height:60vh}}
+.lede h2{color:var(--ink);font-size:18px;margin:26px 0 6px}
+.foot{max-width:1320px;margin:0 auto;padding:24px 28px 40px;display:flex;gap:18px;font-size:13px;border-top:1px solid var(--line)}.foot a{color:var(--soft);text-decoration:none}
 .me{display:flex;align-items:center;gap:14px}.me img{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);display:block}
 .btn.small{padding:6px 14px;font-size:14px}
 .tile{position:relative}.tile .card{height:100%}
@@ -154,7 +156,7 @@ ${admin ? '<meta name="robots" content="noindex">' : ''}<link rel="icon" href="d
 <style>${CSS}</style></head><body>
 <header class="top"><a class="brand" href="${admin ? '/admin' : '/'}">${LOGO}rotoscoper gallery</a>
 ${tab === null && admin ? '' : nav}${right}</header>
-<main>${body}</main>${HOVER}${member ? SAVE_JS : ''}</body></html>`;
+<main>${body}</main><footer class="foot"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="https://github.com/DainoJung/rotoscoper">rotoscoper on GitHub</a></footer>${HOVER}${member ? SAVE_JS : ''}</body></html>`;
 }
 
 const ago = (t) => {
@@ -232,6 +234,22 @@ ${sites ? `<h2 style="margin-top:40px">Sites</h2><div class="grid">${sites}</div
   });
 }
 
+export function termsPage({ member }) {
+  return layout({
+    title: 'Terms · rotoscoper gallery',
+    member,
+    here: '/terms',
+    body: `<h1>Terms</h1><div class="lede" style="max-width:680px">
+<h2>What the gallery is</h2><p>A collection of websites rebuilt with rotoscoper, each sent by the person who rebuilt it, for study and reference.</p>
+<h2>Sending a rebuild</h2><p>When you send one, you confirm you have the right to share it: it is your own site, a template you are licensed to use and share, or a site whose owner allowed it, and it holds no one's private data or secrets. You are responsible for what you send. The gallery may refuse, hide or remove anything at any time, and refuses a domain whose owner asked to stay out.</p>
+<h2>Using what is here</h2><p>The rebuilds and their code are for study and reference. Each original's design, images, fonts, videos, text and logos belong to its owners, and the gallery gives you no right to them: replace them with your own before you publish anything made from a rebuild. Do not use the gallery to copy a site and pass it off as yours.</p>
+<h2>Taking a page down</h2><p>If you own a site shown here, press "Report this page" on its page and say so. The page is hidden at once, removed once checked, and its domain can be refused from then on.</p>
+<h2>Accounts</h2><p>Signing in is free, and you can delete your account at any time from the Saved page. What the gallery keeps is on the <a href="/privacy">privacy</a> page.</p>
+<h2>No warranty</h2><p>The gallery and everything in it come as they are, with no warranty, and the gallery is not liable for how anyone uses them.</p>
+<p>Questions go to <a href="https://github.com/DainoJung/rotoscoper/issues">rotoscoper's issues on GitHub</a>.</p></div>`,
+  });
+}
+
 export function privacyPage({ member }) {
   return layout({
     title: 'Privacy · rotoscoper gallery',
@@ -254,7 +272,7 @@ export function signinPage({ providers, next, failed }) {
 <ul><li>Read and download the code of every rebuild</li><li>See every section of every site running</li><li>Save sites and sections to come back to</li></ul>
 ${failed ? '<p class="err">That sign-in did not go through. Try again.</p>' : ''}
 ${buttons || '<p class="err">Sign-in is not switched on yet.</p>'}
-<p class="fine">The gallery keeps your name, email and picture from the account you choose, to run your account, and nothing else. <a href="/privacy">Privacy</a></p></div></div>`,
+<p class="fine">Signing in means you agree to the <a href="/terms">terms</a>. The gallery keeps your name, email and picture from the account you choose, to run your account, and nothing else (<a href="/privacy">privacy</a>).</p></div></div>`,
   }).replace(/<a class="btn small dark" href="\/signin[^"]*">Sign in<\/a>/, '');
 }
 
@@ -401,7 +419,8 @@ ${admin ? kindPick(i) : kinds[i] ? `<a class="kind" href="/sections?type=${kinds
 <form method="post" action="/admin/shares/${share.id}"><input type="hidden" name="back" value="/admin/s/${share.id}">
 ${share.status !== 'approved' ? '<button class="btn dark" name="action" value="approve">Approve</button>' : ''}
 ${share.status !== 'rejected' ? '<button class="btn" name="action" value="reject">Reject</button>' : ''}
-<button class="btn" name="action" value="delete" onclick="return confirm('Delete this share and its files for good?')">Delete</button></form></div>` : '';
+<button class="btn" name="action" value="delete" onclick="return confirm('Delete this share and its files for good?')">Delete</button>
+<button class="btn" name="action" value="block" onclick="return confirm('Delete this share and refuse every future share of ' + this.dataset.domain + '?')" data-domain="${esc(share.domain)}">Delete and block the domain</button></form></div>` : '';
   const devices = [['Desktop', `${vw}x${vh}`], ['Tablet', '810x1080'], ['Phone', '390x844']];
   const preview = live
     ? `<div class="devices">${devices.map(([n, d], i) => `<button type="button" data-device="${d}" class="${i ? '' : 'on'}">${n}</button>`).join('')}</div>
@@ -422,21 +441,23 @@ ${share.status !== 'rejected' ? '<button class="btn" name="action" value="reject
 <div data-pane="sections" hidden>${kindForm}${sections}</div>
 <div data-pane="code" hidden>${open ? '<div class="code"><div class="files"></div><pre class="source">Loading…</pre></div>' : `<div class="codegate"><div><h2>Read the code</h2><p>Sign in free to read all ${m.code.files} files of this rebuild here and download them.</p><a class="btn dark" href="${signinHref(here)}">Sign in</a></div></div>`}</div>
 </div>
-<div class="note">This is a rebuild of ${esc(share.domain)}, made with rotoscoper and shared by the person who made it, for study. The original's design, text and images belong to their owners. Forms and anything that needs a server do not work in the live view.
-${admin ? '' : `<details><summary>Report this page or ask for it to be taken down</summary><form method="post" action="/api/reports"><input type="hidden" name="id" value="${share.id}"><textarea name="reason" maxlength="2000" required placeholder="What is wrong, and who you are if you own the original"></textarea><br><button class="btn">Send</button></form></details>`}</div>${VIEW_JS}`,
+<div class="note">This is a rebuild of ${esc(share.domain)}, made with rotoscoper and shared by the person who made it, for study and reference. The original's design, images, fonts, text and logos belong to their owners: replace them with your own before you publish anything made from this code (<a href="/terms">terms</a>). Forms and anything that needs a server do not work in the live view.
+${admin ? '' : `<details><summary>Report this page or ask for it to be taken down (it is hidden at once)</summary><form method="post" action="/api/reports"><input type="hidden" name="id" value="${share.id}"><textarea name="reason" maxlength="2000" required placeholder="What is wrong, and who you are if you own the original"></textarea><br><button class="btn">Send</button></form></details>`}</div>${VIEW_JS}`,
   });
 }
 
-export function adminPage({ pending, reports, approved, members = { count: 0, recent: [] } }) {
+export function adminPage({ pending, reports, approved, reported = [], blocked = [], members = { count: 0, recent: [] } }) {
   const act = (s, action, label, cls = '') => `<form method="post" action="/admin/shares/${s.id}"><input type="hidden" name="back" value="/admin"><button class="btn ${cls}" name="action" value="${action}">${label}</button></form>`;
   const item = (s) => {
     const m = s.manifest;
     const size = s.files.reduce((n, f) => n + f.size, 0);
     return `<div class="item"><a class="cover" href="/admin/s/${s.id}"><img src="/admin/f/${s.id}/${m.sections[0].shot}" alt="" loading="lazy"></a>
 <div><h3>${esc(s.domain)} <span class="pill ${esc(s.status)}">${esc(s.status)}</span></h3>
-<p class="sub">${m.title ? `${esc(m.title)} · ` : ''}${m.sections.length} sections · ${m.code.files} code files · ${mb(size)} · sent ${ago(s.created_at)}</p>
+<p class="sub">${m.title ? `${esc(m.title)} · ` : ''}${m.sections.length} sections · ${m.code.files} code files · ${mb(size)} · sent ${ago(s.created_at)} · ${s.terms_at ? 'agreed to the terms' : 'sent before the terms'}</p>
 <div class="strip">${m.sections.map((x) => `<img src="/admin/f/${s.id}/${x.shot}" alt="" loading="lazy" title="${esc(x.name)}">`).join('')}</div></div>
-<div class="acts"><a class="btn" href="/admin/s/${s.id}">Open</a>${s.status === 'approved' ? act(s, 'reject', 'Take down') : `${act(s, 'approve', 'Approve', 'dark')}${act(s, 'reject', 'Reject')}`}</div></div>`;
+<div class="acts"><a class="btn" href="/admin/s/${s.id}">Open</a>${s.status === 'approved' ? act(s, 'reject', 'Take down')
+    : s.status === 'reported' ? `${act(s, 'approve', 'Show it again')}${act(s, 'block', 'Delete and block', 'dark')}`
+      : `${act(s, 'approve', 'Approve', 'dark')}${act(s, 'reject', 'Reject')}`}</div></div>`;
   };
   const report = (r) => `<div class="report"><div><a href="/admin/s/${esc(r.share_id)}">${esc(r.share_id)}</a> <span style="color:var(--soft);font-size:13px">· ${ago(r.created_at)}</span><p>${esc(r.reason)}</p></div>
 <form method="post" action="/admin/reports/${r.id}"><button class="btn">Mark handled</button></form></div>`;
@@ -445,10 +466,12 @@ export function adminPage({ pending, reports, approved, members = { count: 0, re
     admin: true,
     tab: 'review',
     body: `<h1>Review</h1><p class="lede">What people send stays hidden until you approve it.</p>
-<div class="counts"><a href="#waiting">Waiting<b>${pending.length}</b></a><a href="#reports">Reports<b>${reports.length}</b></a><a href="#public">Public<b>${approved.length}</b></a><a href="#members">Members<b>${members.count}</b></a></div>
+<div class="counts"><a href="#waiting">Waiting<b>${pending.length}</b></a><a href="#reports">Reports<b>${reports.length}</b></a><a href="#hidden">Hidden after a report<b>${reported.length}</b></a><a href="#public">Public<b>${approved.length}</b></a><a href="#members">Members<b>${members.count}</b></a></div>
 <h2 id="waiting">Waiting</h2><div class="queue">${pending.map(item).join('') || '<p class="empty">Nothing waiting.</p>'}</div>
 <h2 id="reports">Reports</h2><div class="queue">${reports.map(report).join('') || '<p class="empty">No open reports.</p>'}</div>
+<h2 id="hidden">Hidden after a report</h2><p class="hint" style="margin:-10px 0 14px">A report hides its page at once. Show it again, or delete it and refuse the domain from now on.</p><div class="queue">${reported.map(item).join('') || '<p class="empty">Nothing hidden.</p>'}</div>
 <h2 id="public">Public</h2><div class="queue">${approved.map(item).join('') || '<p class="empty">Nothing public yet.</p>'}</div>
+<h2 id="blocked">Blocked domains</h2><div class="queue">${blocked.map((b) => `<div class="report"><div><b>${esc(b.domain)}</b> <span style="color:var(--soft);font-size:13px">· blocked ${ago(b.at)}</span></div><form method="post" action="/admin/blocked/${encodeURIComponent(b.domain)}"><button class="btn">Unblock</button></form></div>`).join('') || '<p class="empty">No domain is blocked.</p>'}</div>
 <h2 id="members">Members · ${members.count}</h2><div class="queue">${members.recent.map((u) => `<div class="report"><div><b>${esc(u.name || '(no name)')}</b> <span style="color:var(--soft);font-size:13px">· ${esc(u.email || 'no email')} · ${esc(u.providers || '')} · joined ${ago(u.created_at)}</span></div></div>`).join('') || '<p class="empty">No members yet.</p>'}</div>`,
   });
 }

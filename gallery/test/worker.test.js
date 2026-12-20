@@ -74,7 +74,7 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     };
     const manifest = {
       format: 2, original: 'https://example.com/', title: 'Example', viewport: '1440x900', cli: '0.5.0',
-      code: { file: 'code.tar.gz', files: 1, bytes: 4 }, source: 'code.json',
+      code: { file: 'code.tar.gz', files: 1, bytes: 4 }, source: 'code.json', terms: 'https://mori.now/terms',
       sections: ['Hero <b>', 'Features', 'Pricing', 'Questions'].map((name, i) => ({ name, y: i * 900, h: 900, shot: `section-${i}.jpg` })),
       site: { entry: '/', files: Object.entries(site).map(([p, [type, b]]) => ({ path: p, key: keyOf(p), type, size: b.length })) },
     };
@@ -215,6 +215,14 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     assert.match(await (await call(`/s/${id}`)).text(), new RegExp(`data-live="http://${id}\\.localhost:8799/"`));
 
     assert.strictEqual((await call('/api/reports', { method: 'POST', body: new URLSearchParams({ id, reason: 'I own this' }) })).status, 200);
+    assert.strictEqual((await call(`/s/${id}`)).status, 404);
+    assert.strictEqual((await onHost(`${id}.localhost`, '/')).status, 404);
+    assert.ok(!(await (await call('/sections')).text()).includes(`/s/${id}#`));
+    const hiddenHome = await (await call('/admin', { headers: admin })).text();
+    assert.match(hiddenHome, /Hidden after a report<b>1<\/b>/);
+    assert.ok(hiddenHome.includes('agreed to the terms'));
+    assert.strictEqual((await approve(base)).status, 303);
+    assert.strictEqual((await call(`/s/${id}`)).status, 200);
     const adminHome = await (await call('/admin', { headers: admin })).text();
     assert.ok(adminHome.includes('I own this') && adminHome.includes('octo@example.com') && adminHome.includes('github,google'));
     assert.match(adminHome, /Members<b>1<\/b>/);
@@ -234,6 +242,15 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     const left = await call('/signout', { method: 'POST', headers: { ...third, origin: base } });
     assert.match(left.headers.get('set-cookie'), /^__Host-roto_member=; .*Max-Age=0/);
     assert.strictEqual((await call(`/f/${id}/code.tar.gz`, { headers: third })).status, 303);
+    assert.match(await (await call('/terms')).text(), /right to share it/);
+    assert.strictEqual((await call(`/admin/shares/${id}`, { method: 'POST', headers: { ...admin, origin: base }, body: new URLSearchParams({ action: 'block' }) })).status, 303);
+    assert.strictEqual((await call(`/s/${id}`)).status, 404);
+    const again2 = await call('/api/shares', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ manifest, files }) });
+    assert.strictEqual(again2.status, 403);
+    assert.match((await again2.json()).error, /owner of example\.com asked/);
+    assert.match(await (await call('/admin', { headers: admin })).text(), /<b>example\.com<\/b>/);
+    assert.strictEqual((await call('/admin/blocked/example.com', { method: 'POST', headers: { ...admin, origin: base } })).status, 303);
+    assert.strictEqual((await call('/api/shares', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ manifest, files }) })).status, 201);
     const out = await call('/admin/logout', { method: 'POST', headers: { ...admin, origin: base } });
     assert.match(out.headers.get('set-cookie'), /Max-Age=0/);
 

@@ -6,6 +6,19 @@ const { launch, parseViewport } = require('./browser.js');
 const { findSections, scrollThrough } = require('./section-geometry.js');
 
 const GALLERY = 'https://mori.now';
+const TERMS = `${GALLERY}/terms`;
+const NOTICE_FILE = 'ROTOSCOPER-NOTICE.md';
+const os = require('os');
+const zlib = require('zlib');
+
+const noticeText = (original) => `# A rebuild, for study and reference
+
+This is a rebuild of ${original}, made with rotoscoper (https://github.com/DainoJung/rotoscoper) and shared on the rotoscoper gallery (${GALLERY}).
+
+The original's design, images, fonts, videos, text and logos belong to its owners: nothing here gives you a right to them. Use this code to study how the page is built and how it moves, and replace all of them with your own before you publish anything made from it.
+
+Terms: ${TERMS}
+`;
 const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.nuxt', '.output', '.svelte-kit', '.vercel', '.netlify', '.turbo', '.cache', '.parcel-cache', 'dist', 'build', 'out', 'coverage', '.roto-share', '.claude', '.idea', '.vscode']);
 const SECRET = [/^\.env(\..*)?$/, /\.(pem|key|p12|pfx|keystore|jks)$/i, /^id_(rsa|ed25519|ecdsa|dsa)/, /^\.npmrc$/, /^\.netrc$/, /^\.pypirc$/, /credentials.*\.json$/i, /secrets?\.(json|ya?ml|toml)$/i, /service-account.*\.json$/i, /^\.dev\.vars$/, /\.sqlite3?$/, /\.db$/, /^\.DS_Store$/];
 const KEEP = [/^\.env\.example$/, /^\.env\.sample$/];
@@ -33,13 +46,20 @@ function codeFiles(dir) {
   return listed.filter((rel) => !skipped(rel) && fs.existsSync(path.join(dir, rel)) && fs.statSync(path.join(dir, rel)).isFile()).sort();
 }
 
-function packCode(dir, files, out) {
+function packCode(dir, files, out, notice = null) {
   if (!files.length) throw new Error(`no files to share in ${dir}`);
   const sizes = files.map((f) => [f, fs.statSync(path.join(dir, f)).size]);
   const list = `${out}.list`;
   fs.writeFileSync(list, files.join('\0'));
-  const r = spawnSync('tar', ['-czf', out, '-C', dir, '--null', '-T', list], { encoding: 'utf8' });
+  const extra = notice ? fs.mkdtempSync(path.join(os.tmpdir(), 'roto-notice-')) : null;
+  if (extra) fs.writeFileSync(path.join(extra, NOTICE_FILE), notice);
+  const plain = `${out}.tar`;
+  let r = spawnSync('tar', ['-cf', plain, '-C', dir, '--null', '-T', list], { encoding: 'utf8' });
+  if (!r.error && r.status === 0 && extra) r = spawnSync('tar', ['-rf', plain, '-C', extra, NOTICE_FILE], { encoding: 'utf8' });
+  if (!r.error && r.status === 0) fs.writeFileSync(out, zlib.gzipSync(fs.readFileSync(plain)));
   fs.rmSync(list, { force: true });
+  fs.rmSync(plain, { force: true });
+  if (extra) fs.rmSync(extra, { recursive: true, force: true });
   if (r.error || r.status !== 0) throw new Error(`tar failed: ${(r.stderr || (r.error && r.error.message) || '').trim()}`);
   const packed = fs.statSync(out).size;
   if (packed > LIMITS.code) {
@@ -47,7 +67,7 @@ function packCode(dir, files, out) {
     const big = sizes.sort((a, b) => b[1] - a[1]).slice(0, 5);
     throw new Error(`the code packs to ${mb(packed)}, over the ${mb(LIMITS.code)} limit. Largest files:\n${big.map(([f, s]) => `  ${mb(s)}  ${f}`).join('\n')}`);
   }
-  return { files: files.length, bytes: sizes.reduce((n, [, s]) => n + s, 0) };
+  return { files: files.length + (notice ? 1 : 0), bytes: sizes.reduce((n, [, s]) => n + s, 0) + (notice ? Buffer.byteLength(notice) : 0) };
 }
 
 const mb = (n) => `${(n / 2 ** 20).toFixed(1)} MB`;
@@ -191,7 +211,7 @@ async function snapshot(context, page, rebuild, out) {
   return { entry, files };
 }
 
-const PACKED = /^(manifest\.json|code\.tar\.gz(\.list)?|code\.json|section-\d+\.jpg|site)$/;
+const PACKED = /^(manifest\.json|code\.tar\.gz(\.list|\.tar)?|code\.json|section-\d+\.jpg|site)$/;
 
 function clearOut(out) {
   if (fs.existsSync(out)) {
@@ -209,8 +229,10 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
   const vp = parseViewport(viewport);
   clearOut(out);
   const listed = codeFiles(dir);
-  const code = packCode(dir, listed, path.join(out, 'code.tar.gz'));
-  fs.writeFileSync(path.join(out, 'code.json'), JSON.stringify(sourceIndex(dir, listed)));
+  const notice = noticeText(parsed.href);
+  const code = packCode(dir, listed, path.join(out, 'code.tar.gz'), notice);
+  const index = sourceIndex(dir, listed);
+  fs.writeFileSync(path.join(out, 'code.json'), JSON.stringify({ files: [{ path: NOTICE_FILE, size: Buffer.byteLength(notice), text: notice }, ...index.files] }));
   const browser = await launch();
   let sections, title, site;
   try {
@@ -236,6 +258,7 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
     viewport: `${vp.width}x${vp.height}`,
     cli: version,
     code: { file: 'code.tar.gz', files: code.files, bytes: code.bytes },
+    terms: TERMS,
     source: 'code.json',
     sections: sections.map((s, i) => ({ name: s.name, y: s.y, h: s.h, shot: `section-${i}.jpg` })),
     site,
@@ -298,7 +321,8 @@ function describe(out, manifest) {
     `  the code: ${manifest.code.files} files, ${mb(manifest.code.bytes)} (.env files, keys and node_modules are left out)`,
     `  the original's address: ${manifest.original}`,
     'Share only what you may share: your own site, a template you are licensed to use, or a site you have permission for.',
+    `Sending it means you have that right and agree to the gallery's terms: ${TERMS}`,
   ].join('\n');
 }
 
-module.exports = { buildPack, upload, describe, codeFiles, packCode, packFiles, sourceIndex, isSecret, keyOf, GALLERY, LIMITS };
+module.exports = { buildPack, upload, describe, codeFiles, packCode, packFiles, sourceIndex, isSecret, keyOf, GALLERY, TERMS, NOTICE_FILE, LIMITS };

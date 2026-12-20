@@ -24,6 +24,8 @@ test('a manifest keeps only known fields and refuses what the gallery cannot sho
   assert.deepStrictEqual(Object.keys(clean).sort(), ['cli', 'code', 'entry', 'format', 'original', 'sections', 'source', 'title', 'viewport']);
   assert.deepStrictEqual(Object.keys(clean.sections[0]).sort(), ['h', 'name', 'shot', 'y']);
   assert.strictEqual(clean.entry, '/');
+  assert.strictEqual(cleanManifest(manifest({ terms: 'https://mori.now/terms' })).manifest.terms, 'https://mori.now/terms');
+  assert.ok(!('terms' in cleanManifest(manifest({ terms: 'javascript:x' })).manifest));
   assert.deepStrictEqual(site.map((f) => f.path), ['/', '/app.js?v=1']);
   assert.strictEqual(domainOf(clean.original), 'example.com');
   const files = manifest().site.files;
