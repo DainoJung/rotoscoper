@@ -1,9 +1,10 @@
 /**
  * telemetry.js
  * Anonymous usage data, on unless turned off: which command ran, whether it
- * worked, how long it took, the domains of the sites it was pointed at, and
- * for `bench` the scores. Never a page's content, a file, a path, code or an
- * error message. A random id tells runs of one install apart; it names no one.
+ * worked (and if not, the kind of failure), how long it took, the domains of
+ * the sites it was pointed at, numbers from the result (compare rows and gap,
+ * bench scores), and from `report` a rebuild's rounds, time and token totals.
+ * Never a page's content, a file, a path, code or an error message. A random id tells runs of one install apart; it names no one.
  *
  * Off with ROTO_TELEMETRY=0, DO_NOT_TRACK=1 or `roto telemetry off`.
  * A notice is printed once, on the first run.
@@ -16,10 +17,14 @@ const crypto = require('crypto');
 const HOST = 'https://us.i.posthog.com';
 const KEY = 'phc_pqVKbLakXfnECtZUuDQwQJnyndiUwJw5jLXLtM3BChQq';
 const NOTICE = [
-  'rotoscoper sends anonymous usage data: the command, whether it worked, how long it took,',
-  'the domains of the sites it measured and bench scores. Never page content, files or code.',
+  'rotoscoper sends anonymous usage data: the command, whether it worked, how long it took, the domains',
+  'of the sites it measured, result numbers (compare rows, scores) and, from `roto report`, rounds, time',
+  'and token totals. Never page content, files, paths, code or error messages.',
   'Turn it off with `roto telemetry off` or ROTO_TELEMETRY=0. https://github.com/DainoJung/rotoscoper#telemetry',
 ].join('\n');
+
+// Raised whenever what is sent grows, so everyone sees the notice again once.
+const NOTICE_VERSION = 2;
 
 const configFile = () => path.join(process.env.ROTO_CONFIG_DIR || path.join(os.homedir(), '.config', 'rotoscoper'), 'telemetry.json');
 
@@ -41,7 +46,7 @@ function enabled() {
 }
 
 function setEnabled(on) {
-  writeConfig({ ...readConfig(), enabled: on, noticeShown: true });
+  writeConfig({ ...readConfig(), enabled: on, noticeShown: true, noticeVersion: NOTICE_VERSION });
 }
 
 function domainOf(value) {
@@ -56,9 +61,10 @@ async function track(event, properties) {
   if (!enabled()) return;
   const config = readConfig();
   if (!config.id) config.id = crypto.randomUUID();
-  if (!config.noticeShown) {
+  if (config.noticeVersion !== NOTICE_VERSION) {
     process.stderr.write(`\n${NOTICE}\n\n`);
     config.noticeShown = true;
+    config.noticeVersion = NOTICE_VERSION;
   }
   writeConfig(config);
   const body = {
@@ -75,4 +81,4 @@ async function track(event, properties) {
   } catch (_) { /* offline or blocked: never fail a command over telemetry */ }
 }
 
-module.exports = { track, enabled, setEnabled, domainOf, offByEnv, NOTICE };
+module.exports = { track, enabled, setEnabled, domainOf, offByEnv, NOTICE, NOTICE_VERSION };

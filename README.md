@@ -134,7 +134,7 @@ What made the difference in practice:
 |---|---|
 | `roto extract <url>` | Motion values the published page ships: CSS, JS springs, GSAP, Framer, Webflow |
 | `roto measure <url>` | Each section and the blocks in it: x, y, size, radius, font size |
-| `roto compare <original> <rebuild>` | A table of layout differences; each side is a URL or a saved `measure` dump |
+| `roto compare <original> <rebuild>` | A table of layout differences; each side is a URL or a saved `measure` dump. Several viewports (`--viewport desktop,tablet,phone`) run at once, and the original's measurement is reused between rounds (`--fresh` to measure again) |
 | `roto scroll <url>... --selector <css> --points 0,450,900` | Element positions at each scrollY |
 | `roto hover <url>... --at x,y [--scroll y]` | Computed styles that change when a card is hovered |
 | `roto trace <url> --label name=<css> --out a.json` | Every frame of chosen elements from the moment the page commits |
@@ -145,6 +145,7 @@ What made the difference in practice:
 | `roto capture <url> --out shot.png` | Reference screenshots: viewport, full page or one element |
 | `roto assets <url>` | Images (largest size offered), fonts and videos downloaded and mapped to where the page uses them |
 | `roto share <folder> --url <original> --rebuild <local-url>` | Send a finished rebuild to the gallery: a copy of the running page to view live, each section's screenshot, and the code |
+| `roto report` | What a rebuild took: compare rounds per page and viewport, what is still off, time, failures and, under Claude Code, tokens |
 
 Browser commands take `--viewport desktop|tablet|phone|WIDTHxHEIGHT`. Run `roto <command> --help` for every option. `showcase` needs [ffmpeg](https://ffmpeg.org/download.html).
 
@@ -209,10 +210,14 @@ The CLI sends anonymous usage data so we can see which sites people rebuild and 
 
 - the command, whether it worked and how long it took
 - the domains of the sites it was pointed at (`localhost` for anything local), never the full URL
-- for `roto bench`, the scores
-- the rotoscoper version, the Node version and the OS, with a random id for this install
+- numbers from the result: for `roto compare` how many rows are left and the largest gap in px, for `roto measure` the section and block counts and page height, for `roto assets` the file counts, for `roto bench` the scores
+- when a command fails, the kind of failure (timeout, navigation, usage, setup, file, parse or other), never the message
+- for `roto report`, the summary of a finished rebuild: compare rounds, how many pages ended clean, the largest gap left, time, and under Claude Code the token totals and model names
+- whether it ran inside Claude Code, the rotoscoper version, the Node version and the OS, with a random id for this install
 
-It never sends page content, screenshots, files, paths, code or error messages. A notice is printed on the first run. Turn it off with `roto telemetry off`, or with `ROTO_TELEMETRY=0` or `DO_NOT_TRACK=1` in the environment.
+It never sends page content, screenshots, files, paths, code or error messages. These numbers decide what gets fixed next: once a week they are reviewed and turned into a pull request ([scripts/usage-review.md](scripts/usage-review.md)).
+
+Separately, every command run from a folder that has `spec/` adds a line to `spec/.roto/runs.jsonl`, with its arguments and any error message. That file stays on your machine; `roto report` reads it, and Claude Code's own session files for the token totals. `ROTO_LOG=0` turns the log off, and `ROTO_LOG=<file>` puts it elsewhere. A notice is printed on the first run. Turn it off with `roto telemetry off`, or with `ROTO_TELEMETRY=0` or `DO_NOT_TRACK=1` in the environment.
 
 ## Not intended for
 
