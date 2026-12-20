@@ -93,9 +93,20 @@ const MARKED = '[data-roto-kind]:not([data-roto-kind] [data-roto-kind])';
 async function sectionsOf(page, sectionSelector) {
   await page.evaluate(scrollThrough, {});
   const marked = !sectionSelector && (await page.evaluate((sel) => document.querySelectorAll(sel).length, MARKED)) > 0;
-  const { paths } = await page.evaluate(findSections, { sectionSelector: sectionSelector || (marked ? MARKED : null), minWidthRatio: 0.5 });
-  const found = await page.evaluate((list) => {
-    function guessKind(s, i) {
+  const { paths } = await page.evaluate(findSections, { sectionSelector, minWidthRatio: 0.5 });
+  const own = marked ? (await page.evaluate(findSections, { sectionSelector: MARKED, minWidthRatio: 0 })).paths : [];
+  const found = await describeSections(page, [...own, ...paths]);
+  const overlap = (a, b) => Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  const mine = found.slice(0, own.length).filter(Boolean);
+  const rest = found.slice(own.length).filter((s) => s && !mine.some((m) => overlap(m, s) > Math.min(m.h, s.h) * 0.5));
+  const sections = [...mine, ...rest].filter((s) => s.h >= 120).sort((a, b) => a.y - b.y).slice(0, LIMITS.sections);
+  if (sections[0] && !sections[0].guess) sections[0].guess = 'hero';
+  return sections;
+}
+
+async function describeSections(page, paths) {
+  return page.evaluate((list) => {
+    function guessKind(s) {
       const text = (s.innerText || '').replace(/\s+/g, ' ');
       const count = (sel) => s.querySelectorAll(sel).length;
       if (s.tagName === 'FOOTER' || s.closest('footer') || (s.querySelector('footer')?.offsetHeight || 0) > s.offsetHeight * 0.6) return 'footer';
@@ -106,9 +117,9 @@ async function sectionsOf(page, sectionSelector) {
       if (big.length >= 3) return 'stats';
       if (count('img, svg') >= 5 && text.length < 160) return 'logos';
       if (count('blockquote') >= 1 || (text.match(/[“”"]/g) || []).length >= 4) return 'testimonials';
-      return i === 0 ? 'hero' : null;
+      return null;
     }
-    return list.map((p, i) => {
+    return list.map((p) => {
       const s = p.reduce((e, n) => (e ? e.children[n] : null), document.body);
       if (!s) return null;
       const r = s.getBoundingClientRect();
@@ -116,10 +127,9 @@ async function sectionsOf(page, sectionSelector) {
       const words = heading ? heading.textContent.replace(/\s+/g, ' ').trim() : '';
       const name = s.getAttribute('data-framer-name') || s.getAttribute('aria-label') || words || s.id || s.tagName.toLowerCase();
       const kind = (s.getAttribute('data-roto-kind') || '').trim().toLowerCase() || null;
-      return { name: name.slice(0, 60), y: Math.round(r.top + scrollY), h: Math.round(r.height), path: p, kind, guess: guessKind(s, i) };
-    }).filter(Boolean);
+      return { name: name.slice(0, 60), y: Math.round(r.top + scrollY), h: Math.round(r.height), path: p, kind, guess: guessKind(s) };
+    });
   }, paths);
-  return found.filter((s) => s.h >= 120).sort((a, b) => a.y - b.y).slice(0, LIMITS.sections);
 }
 
 function hideOutside(path) {
