@@ -1,4 +1,4 @@
-import { KINDS, LIMITS, Refused, cleanManifest, cleanFiles, contentType, cookieOf, domainOf, keyOf, kindOf, parseRange, randomHex, safeNext, sameText, sandboxLabel, sandboxUrl, sha256, underSandbox } from './rules.js';
+import { KINDS, LIMITS, kindFor, Refused, cleanManifest, cleanFiles, contentType, cookieOf, domainOf, keyOf, parseRange, randomHex, safeNext, sameText, sandboxLabel, sandboxUrl, sha256, underSandbox } from './rules.js';
 import { allowCode, deleteMember, finishSignIn, memberOf, readyProviders, savedOf, signOut, startSignIn, toggleSave } from './members.js';
 import { sitesPage, sectionsPage, sitePage, adminPage, loginPage, messagePage, signinPage, savedPage, privacyPage, termsPage } from './pages.js';
 
@@ -60,7 +60,7 @@ async function createShare(req, env) {
   await env.DB.batch([
     env.DB.prepare('INSERT INTO shares (id, status, created_at, ip_hash, token_hash, domain, manifest, files, site, terms_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(id, 'uploading', now, ip, await sha256(token), domainOf(manifest.original), JSON.stringify(manifest), JSON.stringify(files.filter((f) => !f.name.startsWith('site/'))), JSON.stringify(site), manifest.terms ? now : null),
-    ...manifest.sections.map((section, i) => env.DB.prepare('INSERT INTO sections (share_id, i, kind) VALUES (?, ?, ?)').bind(id, i, kindOf(section.name, i))),
+    ...manifest.sections.map((section, i) => env.DB.prepare('INSERT INTO sections (share_id, i, kind) VALUES (?, ?, ?)').bind(id, i, kindFor(section, i))),
   ]);
   return json({ id, token }, 201);
 }
@@ -125,7 +125,7 @@ const CODE_FILES = new Set(['code.tar.gz', 'code.json']);
 async function kindsOf(env, share) {
   const { results } = await env.DB.prepare('SELECT i, kind FROM sections WHERE share_id = ?').bind(share.id).all();
   const known = new Map(results.map((r) => [r.i, r.kind]));
-  return share.manifest.sections.map((s, i) => known.get(i) || kindOf(s.name, i));
+  return share.manifest.sections.map((s, i) => known.get(i) || kindFor(s, i));
 }
 
 async function listSections(env, page, kind) {
@@ -144,7 +144,7 @@ async function listSaved(env, member) {
     .bind(member.id).all();
   return results.map((r) => {
     const share = parse(r);
-    return { share, i: r.section, section: r.section >= 0 ? share.manifest.sections[r.section] : null, kind: r.kind || (r.section >= 0 ? kindOf(share.manifest.sections[r.section]?.name, r.section) : null) };
+    return { share, i: r.section, section: r.section >= 0 ? share.manifest.sections[r.section] : null, kind: r.kind || (r.section >= 0 && share.manifest.sections[r.section] ? kindFor(share.manifest.sections[r.section], r.section) : null) };
   }).filter((x) => x.i < 0 || x.section);
 }
 
@@ -313,7 +313,7 @@ async function adminRoute(req, env, url, parts) {
     if (!status) return new Response('unknown action', { status: 400 });
     await env.DB.batch([
       env.DB.prepare('UPDATE shares SET status = ?, reviewed_at = ? WHERE id = ?').bind(status, Date.now(), id),
-      ...share.manifest.sections.map((section, i) => env.DB.prepare('INSERT OR IGNORE INTO sections (share_id, i, kind) VALUES (?, ?, ?)').bind(id, i, kindOf(section.name, i))),
+      ...share.manifest.sections.map((section, i) => env.DB.prepare('INSERT OR IGNORE INTO sections (share_id, i, kind) VALUES (?, ?, ?)').bind(id, i, kindFor(section, i))),
     ]);
     return redirect(to);
   }

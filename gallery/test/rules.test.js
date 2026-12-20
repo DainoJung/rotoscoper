@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { cleanManifest, cleanFiles, expectedFiles, parseRange, esc, sameText, domainOf, keyOf, kindOf, KINDS, safeNext, sandboxLabel, sandboxUrl, underSandbox, LIMITS } from '../src/rules.js';
+import { cleanManifest, cleanFiles, expectedFiles, parseRange, esc, sameText, domainOf, keyOf, kindOf, kindFor, KINDS, safeNext, sandboxLabel, sandboxUrl, underSandbox, LIMITS } from '../src/rules.js';
 
 const k = (c) => c.repeat(32);
 const manifest = (over = {}) => ({
@@ -98,6 +98,12 @@ test('a section is typed from its name, the first one a hero when nothing else f
     ['hero', 'pricing', 'faq', 'testimonials', 'logos', 'footer', 'hero', 'other'],
   );
   assert.ok(KINDS.every(([k]) => /^[a-z]+$/.test(k)));
+  assert.strictEqual(kindFor({ name: 'Pricing', kind: 'stats', guess: 'faq' }, 2), 'stats', "the agent's kind comes first");
+  assert.strictEqual(kindFor({ name: 'Pricing', guess: 'faq' }, 2), 'pricing', 'then the name');
+  assert.strictEqual(kindFor({ name: 'Choose yours', guess: 'faq' }, 2), 'faq', "then the CLI's guess");
+  assert.strictEqual(kindFor({ name: 'Choose yours', kind: 'nope' }, 2), 'other');
+  const { manifest: typed } = cleanManifest(manifest({ sections: [{ name: 'A', y: 0, h: 9, shot: 'section-0.jpg', kind: 'pricing', guess: 'constructor' }] }));
+  assert.deepStrictEqual(typed.sections[0], { name: 'A', y: 0, h: 9, shot: 'section-0.jpg', kind: 'pricing' });
 });
 
 test('a sign-in sends you back only to a path on the gallery', () => {

@@ -39,7 +39,11 @@ export function cleanManifest(m) {
   if (!Array.isArray(m.sections) || !m.sections.length || m.sections.length > LIMITS.sections) refuse(`sections must list 1 to ${LIMITS.sections} sections`);
   const sections = m.sections.map((s, i) => {
     if (!s || s.shot !== `section-${i}.jpg`) refuse(`section ${i} must have the shot section-${i}.jpg`);
-    return { name: text(s.name || `section ${i + 1}`, 'section name', 60), y: int(s.y, 'section y'), h: int(s.h, 'section height', 1), shot: s.shot };
+    const known = (v) => typeof v === 'string' && Object.hasOwn(KIND_NAMES, v);
+    return {
+      name: text(s.name || `section ${i + 1}`, 'section name', 60), y: int(s.y, 'section y'), h: int(s.h, 'section height', 1), shot: s.shot,
+      ...(known(s.kind) ? { kind: s.kind } : {}), ...(known(s.guess) ? { guess: s.guess } : {}),
+    };
   });
   const code = m.code || {};
   if (code.file !== 'code.tar.gz') refuse('code.file must be code.tar.gz');
@@ -148,11 +152,15 @@ export const KINDS = [
 
 export const KIND_NAMES = Object.fromEntries(KINDS.map(([kind, name]) => [kind, name]));
 
-export function kindOf(name, i) {
+export function kindOf(name, i, guess = null) {
   const words = String(name || '').toLowerCase();
   const hit = KINDS.find(([, , test]) => test && test.test(words));
-  return hit ? hit[0] : i === 0 ? 'hero' : 'other';
+  if (hit) return hit[0];
+  if (guess && Object.hasOwn(KIND_NAMES, guess)) return guess;
+  return i === 0 ? 'hero' : 'other';
 }
+
+export const kindFor = (section, i) => (section.kind && Object.hasOwn(KIND_NAMES, section.kind) ? section.kind : kindOf(section.name, i, section.guess));
 
 export const FREE_SECTIONS = 3;
 

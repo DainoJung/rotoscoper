@@ -75,7 +75,7 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     const manifest = {
       format: 2, original: 'https://example.com/', title: 'Example', viewport: '1440x900', cli: '0.5.0',
       code: { file: 'code.tar.gz', files: 1, bytes: 4 }, source: 'code.json', terms: 'https://mori.now/terms',
-      sections: ['Hero <b>', 'Features', 'Pricing', 'Questions'].map((name, i) => ({ name, y: i * 900, h: 900, shot: `section-${i}.jpg` })),
+      sections: ['Hero <b>', 'Features', 'Pricing', 'Questions'].map((name, i) => ({ name, y: i * 900, h: 900, shot: `section-${i}.jpg`, ...(i === 1 ? { kind: 'stats' } : {}) })),
       site: { entry: '/', files: Object.entries(site).map(([p, [type, b]]) => ({ path: p, key: keyOf(p), type, size: b.length })) },
     };
     const body = { 'code.tar.gz': 'code', 'code.json': '{"files":[]}', 'section-0.jpg': 'jpeg-bytes', 'section-1.jpg': 'j1', 'section-2.jpg': 'j2', 'section-3.jpg': 'j3', ...Object.fromEntries(Object.entries(site).map(([p, [, b]]) => [`site/${keyOf(p)}`, b])) };
@@ -149,6 +149,7 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     const pricing = await (await call('/sections?type=pricing')).text();
     assert.ok(pricing.includes(`/s/${id}#section-2`) && !pricing.includes(`/s/${id}#section-0`));
     assert.match(await (await call('/sections?type=faq')).text(), new RegExp(`/s/${id}#section-3`));
+    assert.match(await (await call('/sections?type=stats')).text(), new RegExp(`/s/${id}#section-1`));
     const guestCode = await call(`/f/${id}/code.tar.gz`);
     assert.strictEqual(guestCode.status, 303);
     assert.strictEqual(guestCode.headers.get('location'), `/signin?next=/s/${id}`);

@@ -88,18 +88,37 @@ function sourceIndex(dir, files) {
   };
 }
 
+const MARKED = '[data-roto-kind]:not([data-roto-kind] [data-roto-kind])';
+
 async function sectionsOf(page, sectionSelector) {
   await page.evaluate(scrollThrough, {});
-  const { paths } = await page.evaluate(findSections, { sectionSelector, minWidthRatio: 0.5 });
-  const found = await page.evaluate((list) => list.map((p) => {
-    const s = p.reduce((e, i) => (e ? e.children[i] : null), document.body);
-    if (!s) return null;
-    const r = s.getBoundingClientRect();
-    const heading = s.querySelector('h1, h2, h3');
-    const words = heading ? heading.textContent.replace(/\s+/g, ' ').trim() : '';
-    const name = s.getAttribute('data-framer-name') || s.getAttribute('aria-label') || words || s.id || s.tagName.toLowerCase();
-    return { name: name.slice(0, 60), y: Math.round(r.top + scrollY), h: Math.round(r.height), path: p };
-  }).filter(Boolean), paths);
+  const marked = !sectionSelector && (await page.evaluate((sel) => document.querySelectorAll(sel).length, MARKED)) > 0;
+  const { paths } = await page.evaluate(findSections, { sectionSelector: sectionSelector || (marked ? MARKED : null), minWidthRatio: 0.5 });
+  const found = await page.evaluate((list) => {
+    function guessKind(s, i) {
+      const text = (s.innerText || '').replace(/\s+/g, ' ');
+      const count = (sel) => s.querySelectorAll(sel).length;
+      if (s.tagName === 'FOOTER' || s.closest('footer') || (s.querySelector('footer')?.offsetHeight || 0) > s.offsetHeight * 0.6) return 'footer';
+      if ((text.match(/[$€£¥₩]\s?\d|\d\s?(\/\s?mo|\/\s?month|per month|\/\s?yr|\/\s?year)/gi) || []).length >= 2) return 'pricing';
+      if (count('details') >= 2 || count('[aria-expanded]') >= 3) return 'faq';
+      if (count('form input:not([type=hidden]):not([type=search]), form textarea') >= 2) return 'contact';
+      const big = [...s.querySelectorAll('*')].filter((e) => e.children.length === 0 && /^[$€£]?\d[\d,.]*\s?[A-Za-z%+×]{0,4}\+?$/.test(e.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) >= 32);
+      if (big.length >= 3) return 'stats';
+      if (count('img, svg') >= 5 && text.length < 160) return 'logos';
+      if (count('blockquote') >= 1 || (text.match(/[“”"]/g) || []).length >= 4) return 'testimonials';
+      return i === 0 ? 'hero' : null;
+    }
+    return list.map((p, i) => {
+      const s = p.reduce((e, n) => (e ? e.children[n] : null), document.body);
+      if (!s) return null;
+      const r = s.getBoundingClientRect();
+      const heading = s.querySelector('h1, h2, h3');
+      const words = heading ? heading.textContent.replace(/\s+/g, ' ').trim() : '';
+      const name = s.getAttribute('data-framer-name') || s.getAttribute('aria-label') || words || s.id || s.tagName.toLowerCase();
+      const kind = (s.getAttribute('data-roto-kind') || '').trim().toLowerCase() || null;
+      return { name: name.slice(0, 60), y: Math.round(r.top + scrollY), h: Math.round(r.height), path: p, kind, guess: guessKind(s, i) };
+    }).filter(Boolean);
+  }, paths);
   return found.filter((s) => s.h >= 120).sort((a, b) => a.y - b.y).slice(0, LIMITS.sections);
 }
 
@@ -260,7 +279,7 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
     code: { file: 'code.tar.gz', files: code.files, bytes: code.bytes },
     terms: TERMS,
     source: 'code.json',
-    sections: sections.map((s, i) => ({ name: s.name, y: s.y, h: s.h, shot: `section-${i}.jpg` })),
+    sections: sections.map((s, i) => ({ name: s.name, y: s.y, h: s.h, shot: `section-${i}.jpg`, ...(s.kind ? { kind: s.kind } : {}), ...(s.guess ? { guess: s.guess } : {}) })),
     site,
   };
   fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
@@ -325,4 +344,4 @@ function describe(out, manifest) {
   ].join('\n');
 }
 
-module.exports = { buildPack, upload, describe, codeFiles, packCode, packFiles, sourceIndex, isSecret, keyOf, GALLERY, TERMS, NOTICE_FILE, LIMITS };
+module.exports = { buildPack, upload, describe, sectionsOf, codeFiles, packCode, packFiles, sourceIndex, isSecret, keyOf, GALLERY, TERMS, NOTICE_FILE, LIMITS };

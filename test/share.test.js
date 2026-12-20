@@ -7,7 +7,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const http = require('http');
 const { chromium } = require('playwright');
-const { buildPack, upload, codeFiles, packCode, sourceIndex, isSecret, keyOf, LIMITS } = require('../src/share.js');
+const { buildPack, upload, sectionsOf, codeFiles, packCode, sourceIndex, isSecret, keyOf, LIMITS } = require('../src/share.js');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'roto-share-test-'));
 const write = (root, rel, body = 'x') => {
@@ -110,7 +110,7 @@ test('a pack holds the running page as the browser got it, and is sent with its 
       assert.strictEqual(fs.statSync(path.join(out, 'site', f.key)).size, f.size);
     });
     manifest.sections.forEach((s, i) => {
-      assert.deepStrictEqual(Object.keys(s), ['name', 'y', 'h', 'shot']);
+      assert.deepStrictEqual(Object.keys(s).filter((k) => !['kind', 'guess'].includes(k)), ['name', 'y', 'h', 'shot']);
       assert.strictEqual(s.shot, `section-${i}.jpg`);
     });
     const browser = await chromium.launch();
@@ -161,5 +161,28 @@ test('a pack holds the running page as the browser got it, and is sent with its 
     await assert.rejects(upload(out, { endpoint: 'https://gallery.test', fetchImpl: refusing }), /429 .*at most 10 shares/);
   } finally {
     server.close();
+  }
+});
+
+test('sections the agent marked are the sections, with its kinds; the rest get a guess from what they hold', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    const block = (inner, attrs = '') => `<section ${attrs} style="height:400px">${inner}</section>`;
+    const marked = block('<h2>Welcome</h2>', 'data-roto-kind="hero"') + block('<h2>What we do</h2><div data-roto-kind="cta">x</div>', 'data-roto-kind="Features"') + `<div style="height:300px"></div>` + block('<h2>Cost</h2>', 'data-roto-kind="pricing"');
+    await page.setContent(`<body style="margin:0">${marked}</body>`);
+    assert.deepStrictEqual((await sectionsOf(page, null)).map((s) => [s.name, s.kind]), [['Welcome', 'hero'], ['What we do', 'features'], ['Cost', 'pricing']]);
+
+    const plain = block('<h1>Build faster</h1>')
+      + block('<h2>Choose yours</h2><p>$9 / mo</p><p>$29 / mo</p>')
+      + block('<h2>Asked often</h2><details><summary>a</summary>b</details><details><summary>c</summary>d</details>')
+      + block('<h2>Talk to us</h2><form><input name="a"><textarea></textarea></form>')
+      + block('<h2>In numbers</h2>' + ['12M+', '40k', '60fps'].map((n) => `<b style="font-size:48px;display:block">${n}</b>`).join(''))
+      + block('<h2>Something else</h2><p>Plain words.</p>')
+      + `<footer style="height:300px"><p>(c) us</p></footer>`;
+    await page.setContent(`<body style="margin:0">${plain}</body>`);
+    assert.deepStrictEqual((await sectionsOf(page, null)).map((s) => [s.kind, s.guess]), [[null, 'hero'], [null, 'pricing'], [null, 'faq'], [null, 'contact'], [null, 'stats'], [null, null], [null, 'footer']]);
+  } finally {
+    await browser.close();
   }
 });
