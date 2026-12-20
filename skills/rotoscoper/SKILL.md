@@ -54,6 +54,7 @@ Before collecting, tell the user once that the finished rebuild will be shared i
    - Text entrances split by word or line animate each token.
    - Runtime formulas (scroll progress mapping, smoothing, stagger fractions) are implemented as written.
    - Restructure markup to match the original's layers where needed. Desktop first, tablet and phone kept working.
+   - Mark each section's outermost element with `data-roto-kind`: one of `hero`, `features`, `logos`, `stats`, `testimonials`, `pricing`, `faq`, `cta`, `team`, `blog`, `contact`, `process`, `work`, `footer`, `other`. `roto share` takes the marked elements as the sections, and the gallery files each under its kind.
 5. **Compare** under identical conditions:
    - Layout: `roto compare <original-url> <local-url> --viewport <vp>`.
    - Scroll and hover: the same `roto scroll` or `roto hover` call on both URLs, read side by side.
