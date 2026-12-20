@@ -24,9 +24,14 @@ function comparePages(records) {
   const pages = new Map();
   for (const r of records) {
     if (r.command !== 'compare' || !r.ok || !r.stats || r.stats.rows == null) continue;
-    const key = `${(r.local && r.local.original) || '?'} @ ${r.viewport || 'desktop'}`;
-    if (!pages.has(key)) pages.set(key, { key, original: (r.local && r.local.original) || '?', viewport: r.viewport || 'desktop', rounds: [] });
-    pages.get(key).rounds.push({ ts: r.ts, rows: r.stats.rows, gap: r.stats.max_gap_px || 0, missing: (r.stats.missing || 0) + (r.stats.sections_missing || 0) });
+    const original = (r.local && r.local.original) || '?';
+    // A compare over several viewports at once keeps each viewport's numbers in local.per_viewport.
+    const each = r.local && r.local.per_viewport ? Object.entries(r.local.per_viewport) : [[r.viewport || 'desktop', r.stats]];
+    for (const [viewport, st] of each) {
+      const key = `${original} @ ${viewport}`;
+      if (!pages.has(key)) pages.set(key, { key, original, viewport, rounds: [] });
+      pages.get(key).rounds.push({ ts: r.ts, rows: st.rows, gap: st.max_gap_px || 0, missing: (st.missing || 0) + (st.sections_missing || 0) });
+    }
   }
   return [...pages.values()];
 }

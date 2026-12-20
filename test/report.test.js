@@ -58,7 +58,8 @@ test('every command run from a rebuild folder adds one local line, with its numb
   assert.strictEqual(lines[0].ok, true);
   assert.strictEqual(lines[0].stats.rows, 1);
   assert.strictEqual(lines[0].stats.max_gap_px, 8);
-  assert.deepStrictEqual(lines[0].local, { original: 'spec/a.txt', rebuild: 'spec/b.txt' });
+  assert.strictEqual(lines[0].local.original, 'spec/a.txt');
+  assert.strictEqual(lines[0].local.rebuild, 'spec/b.txt');
   assert.strictEqual(lines[0].session, 'test-session');
   assert.strictEqual(lines[1].ok, false);
   assert.strictEqual(lines[1].error_kind, 'file');
@@ -115,4 +116,36 @@ test('the report follows each page and viewport over its compare rounds, and its
   assert.strictEqual(summary.wall_ms, 31 * 60000);
   assert.strictEqual(summary.tokens, null);
   assert.doesNotMatch(JSON.stringify(summary), /example|localhost|http|spec\//);
+});
+
+test('the original\'s measurement is kept 12 hours in a rebuild project, and not at all elsewhere', () => {
+  const cache = require('../src/measure-cache.js');
+  const dir = tmp();
+  const key = { url: 'https://example.com/', viewport: 'desktop', sectionSelector: null, settleMs: 1000 };
+  cache.put(key, 'dump', { cwd: dir });
+  assert.strictEqual(cache.get(key, { cwd: dir }), null);
+  fs.mkdirSync(path.join(dir, 'spec'));
+  const t = Date.parse('2026-01-01T10:00:00Z');
+  cache.put(key, 'viewport 1440x900', { cwd: dir, now: t });
+  assert.strictEqual(cache.get(key, { cwd: dir, now: t + 3600e3 }).dump, 'viewport 1440x900');
+  assert.strictEqual(cache.get({ ...key, viewport: 'phone' }, { cwd: dir, now: t }), null);
+  assert.strictEqual(cache.get(key, { cwd: dir, now: t + 13 * 3600e3 }), null);
+});
+
+test('one compare over several viewports prints a table per viewport and logs each viewport for the report', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'spec'));
+  fs.writeFileSync(path.join(dir, 'spec/a.txt'), dump(['H1 120,96,900x64 r0 fs56px']));
+  fs.writeFileSync(path.join(dir, 'spec/b.txt'), dump(['H1 120,106,900x64 r0 fs56px']));
+  const run = (...args) => spawnSync(process.execPath, [path.join(__dirname, '../bin/roto.js'), ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, ROTO_LOG: '' } });
+  const r = run('compare', 'spec/a.txt', 'spec/b.txt', '--viewport', 'desktop,phone', '--out', 'spec/cmp.txt');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.stdout, 'desktop: 1 rows, largest gap 10px\nphone: 1 rows, largest gap 10px\n');
+  assert.match(fs.readFileSync(path.join(dir, 'spec/cmp.txt'), 'utf8'), /^## desktop\n\n\| Section[\s\S]*\n## phone\n/);
+  const [line] = runlog.read(path.join(dir, 'spec/.roto/runs.jsonl'));
+  assert.strictEqual(line.stats.rows, 2);
+  assert.strictEqual(line.stats.viewports, 2);
+  const report = run('report', '--skip-tokens').stdout;
+  assert.match(report, /\| spec\/a\.txt \| desktop \| 1 \| 1 → 1 \| 10px \|/);
+  assert.match(report, /\| spec\/a\.txt \| phone \| 1 \| 1 → 1 \| 10px \|/);
 });
