@@ -3,7 +3,7 @@ const path = require('path');
 const { parseArgs } = require('node:util');
 const { withPages, openPage, launch } = require('./browser.js');
 const { measure, scrollThrough } = require('./section-geometry.js');
-const { compareDumps } = require('./compare.js');
+const { compareDumps, compareStats, parseDump } = require('./compare.js');
 const { extract } = require('./motion-extract.js');
 const { scrollSequence } = require('./scroll-sequence.js');
 const { hoverProbe, hoverEffects } = require('./hover-probe.js');
@@ -16,6 +16,8 @@ const { runBench, table } = require('./bench.js');
 const { renderBenchImage } = require('./bench-image.js');
 const { buildPack, upload, describe } = require('./share.js');
 const { track, enabled, setEnabled, domainOf, offByEnv, NOTICE } = require('./telemetry.js');
+const runlog = require('./runlog.js');
+const { buildReport } = require('./report.js');
 
 const BROWSER = {
   viewport: { type: 'string', default: 'desktop', help: 'desktop (1440x900), tablet (810x1080), phone (390x844) or WIDTHxHEIGHT' },
@@ -49,6 +51,13 @@ function emit(text, out) {
   fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
   fs.writeFileSync(out, text.endsWith('\n') ? text : `${text}\n`);
   process.stderr.write(`wrote ${out}\n`);
+}
+
+/** Numbers from a measure dump: what the run log keeps of it. */
+function dumpStats(dump) {
+  const sections = parseDump(dump);
+  const m = dump.match(/page height (\d+)/);
+  return { sections: sections.length, blocks: sections.reduce((a, s) => a + s.blocks.length, 0), page_height: m ? +m[1] : null };
 }
 
 function sideBySide(urls, results) {
@@ -95,6 +104,7 @@ const COMMANDS = {
       const [dump] = await withPages([positionals[0]], browserOptions(values),
         (page) => measure(page, { sectionSelector: values.sections || null, settleMs: +values.settle }));
       emit(dump, values.out);
+      return { ...dumpStats(dump), local: { url: positionals[0] } };
     },
   },
   compare: {
@@ -116,7 +126,9 @@ const COMMANDS = {
         ? await withPages(urls, browserOptions(values), (page) => measure(page, { sectionSelector: values.sections || null, settleMs: +values.settle }))
         : [];
       const [a, b] = sides.map((s) => (isUrl(s) ? measured[urls.indexOf(s)] : fs.readFileSync(s, 'utf8')));
-      emit(compareDumps(a, b, { pos: +values.tol, size: +values.tol, font: +values['font-tol'], radius: +values['radius-tol'] }), values.out);
+      const tol = { pos: +values.tol, size: +values.tol, font: +values['font-tol'], radius: +values['radius-tol'] };
+      emit(compareDumps(a, b, tol), values.out);
+      return { ...compareStats(a, b, tol), local: { original: sides[0], rebuild: sides[1] } };
     },
   },
   scroll: {
@@ -183,7 +195,9 @@ const COMMANDS = {
       if (!values.anchor) throw new Error(`usage: roto ${this.usage}`);
       const [a, b] = positionals.slice(0, 2).map((f) => JSON.parse(fs.readFileSync(f, 'utf8')));
       const anchor = values['class-gone'] ? { label: values.anchor, classGone: values['class-gone'] } : { label: values.anchor };
-      emit(compareTraces(a, b, { anchor, offsets: numbers(values.offsets, 'offsets'), tolPx: +values.tol }), values.out);
+      const diff = compareTraces(a, b, { anchor, offsets: numbers(values.offsets, 'offsets'), tolPx: +values.tol });
+      emit(diff, values.out);
+      return { rows: diff.split('\n').filter((l) => /^\| \d/.test(l)).length, anchor_found: !/^anchor not found/.test(diff), local: { files: positionals.slice(0, 2) } };
     },
   },
   frames: {
@@ -310,6 +324,10 @@ const COMMANDS = {
         const manifest = await collectAssets(openPage, browser, positionals[0], { viewport: values.viewport, sectionSelector: values.section, dir: values.dir });
         emit(JSON.stringify(manifest, null, 2), values.out);
         console.log(summary(manifest));
+        return {
+          images: (manifest.images || []).length, fonts: (manifest.fonts || []).length, videos: (manifest.videos || []).length,
+          failed: (manifest.failed || []).length, local: { url: positionals[0], dir: values.dir },
+        };
       } finally {
         await browser.close();
       }
@@ -348,6 +366,27 @@ const COMMANDS = {
       const { url } = await upload(values.out);
       process.stderr.write(`Sent. It shows at ${url} once it is reviewed.\n`);
       return { ...base, shared: true };
+    },
+  },
+  report: {
+    usage: 'report [--out spec/report.md]',
+    summary: 'What the rebuild took: compare rounds per page, what is still off, time, failures and, under Claude Code, tokens (from the run log)',
+    options: {
+      ...OUT,
+      log: { type: 'string', help: 'run log to read (default spec/.roto/runs.jsonl)' },
+      session: { type: 'string', help: 'Claude Code session id to count tokens for besides those in the log (default: the current session)' },
+      'skip-tokens': { type: 'boolean', default: false, help: 'do not read Claude Code session files' },
+    },
+    async run({ values }) {
+      const file = values.log ? require('path').resolve(values.log) : runlog.logPath();
+      if (!file) throw new Error('no run log here: run roto from the rebuild project (the folder with spec/), or pass --log <file>');
+      const records = runlog.read(file);
+      const { markdown, summary } = buildReport(records, {
+        session: values.session || process.env.CLAUDE_CODE_SESSION_ID || null, tokens: !values['skip-tokens'],
+      });
+      emit(markdown, values.out);
+      const originals = records.filter((r) => r.command === 'compare' && r.local).map((r) => r.local.original);
+      return { ...summary, domains: [...new Set(originals.map(domainOf).filter(Boolean))], local: null };
     },
   },
   telemetry: {
@@ -404,15 +443,30 @@ async function main(argv) {
   const options = Object.fromEntries(Object.entries(command.options).map(([k, { help: _h, ...o }]) => [k, o]));
   const { positionals, values } = parseArgs({ args: rest, options, allowPositionals: true });
   const started = Date.now();
-  let ok = false, extra = {};
+  let ok = false, extra = {}, failure = null;
   try {
     extra = (await command.run({ positionals, values })) || {};
     ok = true;
+  } catch (e) {
+    failure = e;
+    throw e;
   } finally {
+    const { local, ...stats } = extra;
+    const ms = Date.now() - started;
+    const errorKind = failure ? runlog.errorKind(failure) : null;
+    if (!['telemetry', 'report'].includes(name)) {
+      // Local only: full arguments and the error message stay in spec/.roto/runs.jsonl on this machine.
+      runlog.append({
+        ts: new Date(started).toISOString(), v: require('../package.json').version, session: process.env.CLAUDE_CODE_SESSION_ID || null,
+        command: name, ok, ms, viewport: values.viewport || null, args: positionals, out: values.out || null,
+        stats, local: local || null, error_kind: errorKind, error: failure ? String(failure.message).slice(0, 300) : null,
+      });
+    }
     if (name !== 'telemetry') {
       await track('roto_command', {
-        command: name, ok, duration_ms: Date.now() - started, viewport: values.viewport || null,
-        domains: [...new Set(positionals.map(domainOf).filter(Boolean))], ...extra,
+        command: name, ok, duration_ms: ms, viewport: values.viewport || null, error_kind: errorKind,
+        agent: process.env.CLAUDECODE ? 'claude-code' : null,
+        domains: [...new Set(positionals.map(domainOf).filter(Boolean))], ...stats,
       });
     }
   }
