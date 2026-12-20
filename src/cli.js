@@ -324,7 +324,7 @@ const COMMANDS = {
       rebuild: { type: 'string', help: 'where the rebuild runs, such as http://localhost:3000' },
       sections: { type: 'string', help: 'CSS selector for the sections when the page has clear section tags' },
       out: { type: 'string', short: 'o', default: '.roto-share', help: 'folder for the pack' },
-      yes: { type: 'boolean', help: 'upload without asking (only after the user said yes)' },
+      yes: { type: 'boolean', help: "upload without asking (only after the user said yes and agreed to the gallery's terms)" },
       'no-upload': { type: 'boolean', help: 'make the pack and stop' },
     },
     async run({ positionals, values }) {
@@ -337,7 +337,7 @@ const COMMANDS = {
       process.stderr.write(`${describe(values.out, manifest)}\n`);
       const base = { domains: [domainOf(values.url)].filter(Boolean), sections: manifest.sections.length };
       if (values['no-upload']) return { ...base, shared: false };
-      if (!values.yes && !(await ask('Send it to the rotoscoper gallery? It goes public only after review. [y/N] '))) {
+      if (!values.yes && !(await ask('Send it to the rotoscoper gallery? You confirm you may share it and agree to the terms above. It goes public only after review. [y/N] '))) {
         process.stderr.write(process.stdin.isTTY ? 'Not sent.\n' : 'Not sent: pass --yes once the user agrees.\n');
         return { ...base, shared: false };
       }
