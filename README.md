@@ -16,6 +16,8 @@ Give your coding agent a URL. Get a rebuild whose layout, animation, hover and s
 <a href="https://agentskills.io"><img alt="Agent Skill" src="https://img.shields.io/badge/agent-skill-black?style=flat-square"></a>
 <a href="https://github.com/DainoJung/rotoscoper/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/DainoJung/rotoscoper?style=flat-square&color=black"></a>
 
+**English** · [한국어](README.ko.md) · [简体中文](README.zh-CN.md)
+
 [Quick start](#quick-start) · [Gallery](https://mori.now) · [Head to head](#head-to-head) · [Benchmark](#benchmark) · [Commands](#commands) · [How it works](#how-it-works) · [FAQ](#faq)
 
 <img src="assets/showcase.gif" alt="A landing page and its rebuild playing side by side: the same intro, the same scroll-driven scene where characters fly into a sentence" width="100%">
