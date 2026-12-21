@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { cleanManifest, cleanFiles, expectedFiles, parseRange, esc, sameText, domainOf, keyOf, kindOf, kindFor, KINDS, safeNext, sandboxLabel, sandboxUrl, underSandbox, LIMITS } from '../src/rules.js';
+import { namesOf, cleanManifest, cleanFiles, expectedFiles, parseRange, esc, sameText, domainOf, keyOf, kindOf, kindFor, KINDS, safeNext, sandboxLabel, sandboxUrl, underSandbox, LIMITS } from '../src/rules.js';
 
 const k = (c) => c.repeat(32);
 const manifest = (over = {}) => ({
@@ -26,6 +26,10 @@ test('a manifest keeps only known fields and refuses what the gallery cannot sho
   assert.strictEqual(clean.entry, '/');
   assert.strictEqual(cleanManifest(manifest({ terms: 'https://mori.now/terms' })).manifest.terms, 'https://mori.now/terms');
   assert.ok(!('terms' in cleanManifest(manifest({ terms: 'javascript:x' })).manifest));
+  const branded = cleanManifest(manifest({ name: ' Kaviyan ', logo: 'logo.png' }));
+  assert.strictEqual(branded.manifest.name, 'Kaviyan');
+  assert.ok(expectedFiles(branded.manifest, branded.site).some((f) => f.name === 'logo.png'), 'a logo is one of the files to send');
+  assert.ok(!('logo' in cleanManifest(manifest({ logo: '../x.png' })).manifest));
   assert.deepStrictEqual(site.map((f) => f.path), ['/', '/app.js?v=1']);
   assert.strictEqual(domainOf(clean.original), 'example.com');
   const files = manifest().site.files;
@@ -110,4 +114,11 @@ test('a sign-in sends you back only to a path on the gallery', () => {
   assert.strictEqual(safeNext('/s/abc123abc123#section-4'), '/s/abc123abc123#section-4');
   assert.strictEqual(safeNext('/sections?type=faq'), '/sections?type=faq');
   for (const bad of ['//evil.test', 'https://evil.test', '/\\evil.test', '/a b', null, '']) assert.strictEqual(safeNext(bad), '/');
+});
+
+test("a site's name and pitch come from its own title, never the agent's words", () => {
+  assert.deepStrictEqual(namesOf({ name: 'Mailchimp', title: 'Email & SMS Marketing Platform | Mailchimp' }, 'mailchimp.com'), { name: 'Mailchimp', tagline: 'Email & SMS Marketing Platform' });
+  assert.deepStrictEqual(namesOf({ title: 'Relay · AI agents for every handoff' }, 'relay-agents.framer.website'), { name: 'Relay', tagline: 'AI agents for every handoff' });
+  assert.deepStrictEqual(namesOf({ title: 'Acme', description: 'Acme builds rockets. Fast ones.' }, 'acme.io'), { name: 'Acme', tagline: 'Acme builds rockets' });
+  assert.deepStrictEqual(namesOf({ title: 'Home' }, 'bakery.com'), { name: null, tagline: null });
 });

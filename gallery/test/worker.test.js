@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { unstable_dev } from 'wrangler';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -19,6 +19,14 @@ function fakeProviders() {
     req.on('data', (c) => (body += c));
     req.on('end', () => {
       seen.push({ path: req.url, body: new URLSearchParams(body), auth: req.headers.authorization });
+      const pages = {
+        '/example.com/': ['text/html', '<html><head><meta property="og:site_name" content="Example &amp; Co"><link rel="icon" href="/brand.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.png"><title>Example - a site</title></head></html>'],
+        '/example.com/icon.png': ['image/png', Buffer.alloc(300, 7)],
+      };
+      if (pages[req.url]) {
+        res.writeHead(200, { 'content-type': pages[req.url][0] });
+        return res.end(pages[req.url][1]);
+      }
       const answers = {
         '/github.com/login/oauth/access_token': { access_token: 'gh-token' },
         '/api.github.com/user': { id: 42, login: 'octo', name: 'Octo', avatar_url: 'https://avatars.example/octo.png' },
@@ -61,6 +69,7 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     vars: {
       ADMIN_PASSWORD: 'pw', SANDBOX: `http://*.localhost:${PORT}`, GALLERY_ORIGIN: `http://localhost:${PORT}`, OAUTH_TEST_ORIGIN: `http://127.0.0.1:${OAUTH_PORT}`,
       GITHUB_CLIENT_ID: 'gh-id', GITHUB_CLIENT_SECRET: 'gh-secret', GOOGLE_CLIENT_ID: 'g-id', GOOGLE_CLIENT_SECRET: 'g-secret',
+      STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_test',
     },
   });
   try {
@@ -75,10 +84,10 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     const manifest = {
       format: 2, original: 'https://example.com/', title: 'Example', viewport: '1440x900', cli: '0.5.0',
       code: { file: 'code.tar.gz', files: 1, bytes: 4 }, source: 'code.json', terms: 'https://mori.now/terms',
-      sections: ['Hero <b>', 'Features', 'Pricing', 'Questions'].map((name, i) => ({ name, y: i * 900, h: 900, shot: `section-${i}.jpg`, ...(i === 1 ? { kind: 'stats' } : {}) })),
+      sections: ['Hero <b>', 'Features', 'Pricing', 'Questions'].map((name, i) => ({ name, y: i * 900, h: 900, shot: `section-${i}.jpg`, ...(i === 0 ? { code: 'section-0.html' } : {}), ...(i === 1 ? { kind: 'stats' } : {}) })),
       site: { entry: '/', files: Object.entries(site).map(([p, [type, b]]) => ({ path: p, key: keyOf(p), type, size: b.length })) },
     };
-    const body = { 'code.tar.gz': 'code', 'code.json': '{"files":[]}', 'section-0.jpg': 'jpeg-bytes', 'section-1.jpg': 'j1', 'section-2.jpg': 'j2', 'section-3.jpg': 'j3', ...Object.fromEntries(Object.entries(site).map(([p, [, b]]) => [`site/${keyOf(p)}`, b])) };
+    const body = { 'code.tar.gz': 'code', 'code.json': '{"files":[]}', 'section-0.jpg': 'jpeg-bytes', 'section-0.html': '<p>the hero</p>', 'section-1.jpg': 'j1', 'section-2.jpg': 'j2', 'section-3.jpg': 'j3', ...Object.fromEntries(Object.entries(site).map(([p, [, b]]) => [`site/${keyOf(p)}`, b])) };
     const files = Object.entries(body).map(([name, b]) => ({ name, size: b.length }));
     const types = Object.fromEntries(Object.entries(site).map(([p, [type]]) => [`site/${keyOf(p)}`, type]));
 
@@ -144,12 +153,38 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     assert.match(page, /id="section-3"[^>]*data-locked/);
     assert.ok(!page.includes('data-source=') && page.includes(`/signin?next=${encodeURIComponent(`/s/${id}`)}`));
     assert.ok((await (await call('/')).text()).includes(`/s/${id}`));
-    const sections = await (await call('/sections')).text();
+    const old = await call('/sections?type=pricing');
+    assert.strictEqual(old.status, 301);
+    assert.match(old.headers.get('location'), /\/discover\?view=sections&type=pricing$/);
+    const home = await (await call('/')).text();
+    assert.match(home, /Join for free/);
+    assert.match(home, /id="rotoscoper"/);
+    const sites = await (await call('/discover')).text();
+    assert.ok(sites.includes('Example &amp; Co') && sites.includes(`/f/${id}/logo.png`) && sites.includes('a site ·'), "a share without a name, pitch or icon gets the original's");
+    assert.ok(!oauth.seen.some((r) => r.path === '/example.com/brand.svg'), 'an SVG icon is never fetched');
+    const icon = await call(`/f/${id}/logo.png`);
+    assert.strictEqual(icon.headers.get('content-type'), 'image/png');
+    assert.ok(sites.includes(`/s/${id}`) && sites.includes('Categories') && sites.includes('Section types') && !sites.includes('sort=az'));
+    assert.ok((await (await call('/discover?q=exampl')).text()).includes(`/s/${id}`));
+    assert.ok((await (await call('/discover?q=questions')).text()).includes(`/s/${id}`), 'a site is found by a section name');
+    assert.ok(!(await (await call('/discover?q=nothing-like-it')).text()).includes(`/s/${id}`));
+    assert.ok(!(await (await call('/discover?q=100%25')).text()).includes(`/s/${id}`), 'a % in the search is a character, not a wildcard');
+    assert.ok((await (await call('/discover?type=pricing&sort=sections')).text()).includes(`/s/${id}`), 'sites are filtered by a section type they hold');
+    assert.ok(!(await (await call('/discover?type=team')).text()).includes(`/s/${id}"`));
+    const index = await (await call('/api/index')).json();
+    assert.deepStrictEqual(index.sites[0].slice(0, 2), [id, 'example.com']);
+    assert.ok(index.kinds.some(([k, , n]) => k === 'pricing' && n === 1));
+    const [[filed]] = index.categories.filter(([, , n]) => n === 1);
+    assert.ok((await (await call(`/discover?cat=${filed}`)).text()).includes(`/s/${id}`), 'sites are filtered by category');
+    assert.ok(!(await (await call(`/discover?cat=${filed === 'ai' ? 'food' : 'ai'}`)).text()).includes(`/s/${id}"`));
+    const sections = await (await call('/discover?view=sections')).text();
     assert.ok(sections.includes(`/s/${id}#section-0`) && sections.includes(`/s/${id}#section-3`));
-    const pricing = await (await call('/sections?type=pricing')).text();
+    const pricing = await (await call('/discover?view=sections&type=pricing')).text();
     assert.ok(pricing.includes(`/s/${id}#section-2`) && !pricing.includes(`/s/${id}#section-0`));
-    assert.match(await (await call('/sections?type=faq')).text(), new RegExp(`/s/${id}#section-3`));
-    assert.match(await (await call('/sections?type=stats')).text(), new RegExp(`/s/${id}#section-1`));
+    assert.match(await (await call('/discover?view=sections&type=faq')).text(), new RegExp(`/s/${id}#section-3`));
+    assert.match(await (await call('/discover?view=sections&type=stats')).text(), new RegExp(`/s/${id}#section-1`));
+    const byName = await (await call('/discover?view=sections&q=hero&sort=az')).text();
+    assert.ok(byName.includes(`/s/${id}#section-0`) && !byName.includes(`/s/${id}#section-2`));
     const guestCode = await call(`/f/${id}/code.tar.gz`);
     assert.strictEqual(guestCode.status, 303);
     assert.strictEqual(guestCode.headers.get('location'), `/signin?next=/s/${id}`);
@@ -158,6 +193,16 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
 
     const signinPage = await (await call(`/signin?next=/s/${id}`)).text();
     assert.ok(signinPage.includes(`/auth/github?next=${encodeURIComponent(`/s/${id}`)}`) && signinPage.includes('/auth/google?next='));
+    assert.ok(signinPage.includes('name="email"'), 'an address can be typed');
+    const typed = (email) => call('/signin', { method: 'POST', body: new URLSearchParams({ email, next: `/s/${id}` }) });
+    const gmail = await typed('Ana@Gmail.com');
+    assert.strictEqual(gmail.status, 303);
+    assert.strictEqual(gmail.headers.get('location'), `/auth/google?next=${encodeURIComponent(`/s/${id}`)}&hint=ana%40gmail.com`, 'a Gmail address goes straight to Google');
+    const hinted = await call(gmail.headers.get('location'));
+    assert.strictEqual(new URL(hinted.headers.get('location')).searchParams.get('login_hint'), 'ana@gmail.com');
+    const work = await (await typed('ana@studio.co')).text();
+    assert.ok(work.includes('ana@studio.co') && work.includes('hint=ana%40studio.co') && work.includes('/auth/github?next='), 'another address picks its account');
+    assert.strictEqual((await typed('not-an-email')).status, 400);
     const signInWith = async (provider) => {
       const start = await call(`/auth/${provider}?next=/s/${id}`);
       assert.strictEqual(start.status, 303);
@@ -178,14 +223,102 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     };
     const member = await signInWith('github');
     assert.strictEqual(oauth.seen.find((r) => r.path === '/github.com/login/oauth/access_token').body.get('client_secret'), 'gh-secret');
+    const before = await (await call(`/s/${id}`, { headers: member })).text();
+    assert.ok(!before.includes('" data-locked>') && !before.includes('data-source=') && before.includes(`data-take="${id}" data-section="-1"`) && before.includes(`data-code-view="0"`) && before.includes(`data-code="/f/${id}/section-0.html"`) && before.includes('data-section="IDX"') && before.includes('3 left'), 'the code waits to be taken for credits');
+    assert.ok(!before.includes(`data-code-view="1"`), 'a section shared without its own code has no button');
+    assert.strictEqual((await call(`/f/${id}/code.json`, { headers: member })).status, 402);
+    assert.strictEqual((await call(`/f/${id}/section-0.html`, { headers: member })).status, 402);
+    assert.strictEqual((await call(`/f/${id}/code.tar.gz`, { headers: member })).headers.get('location'), `/s/${id}#code`);
+    const take = (section, headers = member, origin = base) => call('/api/take', { method: 'POST', headers: { ...headers, origin, 'content-type': 'application/json' }, body: JSON.stringify({ share: id, section }) });
+    assert.strictEqual((await take(0, member, 'https://evil.test')).status, 403);
+    assert.strictEqual((await take(1)).status, 404);
+    assert.deepStrictEqual(await (await take(0)).json(), { ok: true, charged: 1, cost: 1, left: 2 });
+    assert.deepStrictEqual(await (await take(0)).json(), { ok: true, charged: 0, cost: 1, left: 2 }, 'taking it again within 30 days is free');
+    assert.ok((await (await call(`/s/${id}`, { headers: member })).text()).includes(' data-code-open'), 'a taken section opens in the viewer');
+    const sectionCode = await call(`/f/${id}/section-0.html`, { headers: member });
+    assert.strictEqual(await sectionCode.text(), '<p>the hero</p>');
+    assert.match(sectionCode.headers.get('content-type'), /^text\/plain/, 'shared markup is never served as a page');
+    assert.strictEqual((await call(`/f/${id}/code.json`, { headers: member })).status, 402, 'one section does not open the whole site');
+    const short = await take(-1);
+    assert.strictEqual(short.status, 402);
+    assert.deepStrictEqual(await short.json(), { ok: false, charged: 0, cost: 4, left: 2 }, 'a whole site costs one credit per section');
+
+    // a pack of credits bought through Stripe arrives by its signed webhook, once
+    const billingPage = await (await call('/account/billing', { headers: member })).text();
+    assert.match(billingPage, /Credits left<\/span><b>2</);
+    const hook = (event, secret = 'whsec_test') => {
+      const body = JSON.stringify(event);
+      const t = Math.floor(Date.now() / 1000);
+      const sig = createHmac('sha256', secret).update(`${t}.${body}`).digest('hex');
+      return call('/billing/webhook', { method: 'POST', headers: { 'stripe-signature': `t=${t},v1=${sig}`, 'content-type': 'application/json' }, body });
+    };
+    const uid = billingPage.match(/Account id <code>([a-f0-9]+)<\/code>/);
+    assert.ok(uid, 'the billing page names the account, for support');
+    const paid = { id: 'evt_1', type: 'checkout.session.completed', data: { object: { id: 'cs_1', customer: 'cus_1', payment_status: 'paid', amount_subtotal: 500, metadata: { user: uid[1], kind: 'pack', credits: '50' } } } };
+    assert.strictEqual((await hook(paid, 'wrong')).status, 400);
+    assert.strictEqual((await hook(paid)).status, 200);
+    assert.strictEqual((await hook(paid)).status, 200);
+    assert.match(await (await call('/account/billing', { headers: member })).text(), /Credits left<\/span><b>52</, 'the same event counts once');
+    assert.deepStrictEqual(await (await take(-1)).json(), { ok: true, charged: 4, cost: 4, left: 48 });
     const mine = await (await call(`/s/${id}`, { headers: member })).text();
-    assert.ok(!mine.includes('" data-locked>') && mine.includes(`data-source="/f/${id}/code.json"`) && mine.includes('avatars.example/octo.png'));
+    assert.ok(mine.includes(`data-source="/f/${id}/code.json"`) && mine.includes('avatars.example/octo.png') && mine.includes('48 left'));
     const code = await call(`/f/${id}/code.tar.gz`, { headers: member });
     assert.match(code.headers.get('content-disposition'), /example\.com-rotoscoper\.tar\.gz/);
     assert.match(code.headers.get('cache-control'), /private, no-store/);
     assert.strictEqual(await code.text(), 'code');
     assert.strictEqual(await (await call(`/f/${id}/code.json`, { headers: member })).text(), '{"files":[]}');
     await signInWith('google');
+
+    // the MCP server: an agent registers, the member allows it, and its token reads the library and spends credits
+    const meta = await (await call('/.well-known/oauth-authorization-server')).json();
+    const issuer = `http://localhost:${PORT}`;
+    assert.strictEqual(meta.token_endpoint, `${issuer}/oauth/token`);
+    assert.deepStrictEqual((await (await call('/.well-known/oauth-protected-resource/mcp')).json()).authorization_servers, [issuer]);
+    const anon = await call('/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+    assert.strictEqual(anon.status, 401);
+    assert.match(anon.headers.get('www-authenticate'), /resource_metadata="http:\/\/localhost:8799\/\.well-known\/oauth-protected-resource"/);
+    assert.strictEqual((await call('/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ redirect_uris: ['javascript:alert(1)'] }) })).status, 400);
+    const client = await (await call('/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Test Agent', redirect_uris: ['http://localhost:7777/cb'] }) })).json();
+    const verifier = 'v'.repeat(50);
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const ask = new URLSearchParams({ client_id: client.client_id, redirect_uri: 'http://localhost:7777/cb', response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', state: 'xyz' });
+    const gate = await call(`/oauth/authorize?${ask}`);
+    assert.strictEqual(gate.status, 303);
+    assert.strictEqual(gate.headers.get('location'), `/signin?next=${encodeURIComponent(`/oauth/authorize?${ask}`)}`, 'signing in comes back to the request');
+    assert.strictEqual((await call(`/oauth/authorize?${new URLSearchParams({ ...Object.fromEntries(ask), redirect_uri: 'https://evil.test/cb' })}`, { headers: member })).status, 400);
+    const consent = await (await call(`/oauth/authorize?${ask}`, { headers: member })).text();
+    assert.ok(consent.includes('Connect Test Agent?') && consent.includes('48 credits left'));
+    assert.strictEqual((await call('/oauth/authorize', { method: 'POST', headers: { ...member, origin: 'https://evil.test' }, body: new URLSearchParams({ ...Object.fromEntries(ask), decision: 'allow' }) })).status, 403);
+    const allowed = await call('/oauth/authorize', { method: 'POST', headers: { ...member, origin: base }, body: new URLSearchParams({ ...Object.fromEntries(ask), decision: 'allow' }) });
+    const cb = new URL(allowed.headers.get('location'));
+    assert.strictEqual(cb.searchParams.get('state'), 'xyz');
+    const tokenOf = (body) => call('/oauth/token', { method: 'POST', body: new URLSearchParams(body) });
+    const codeGrant = { grant_type: 'authorization_code', code: cb.searchParams.get('code'), redirect_uri: 'http://localhost:7777/cb', client_id: client.client_id };
+    assert.strictEqual((await tokenOf({ ...codeGrant, code_verifier: 'w'.repeat(50) })).status, 400, 'a wrong verifier is refused');
+    assert.strictEqual((await tokenOf({ ...codeGrant, code_verifier: verifier })).status, 400, 'a code works once');
+    const again3 = await call('/oauth/authorize', { method: 'POST', headers: { ...member, origin: base }, body: new URLSearchParams({ ...Object.fromEntries(ask), decision: 'allow' }) });
+    const tokens = await (await tokenOf({ ...codeGrant, code: new URL(again3.headers.get('location')).searchParams.get('code'), code_verifier: verifier })).json();
+    assert.match(tokens.access_token, /^mori_at_/);
+    const rpc = async (method, params = {}, accessToken = tokens.access_token) => (await call('/mcp', { method: 'POST', headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 7, method, params }) })).json();
+    assert.strictEqual((await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } })).result.serverInfo.name, 'mori');
+    assert.ok((await rpc('tools/list')).result.tools.some((t) => t.name === 'read_site_files'));
+    const found = (await rpc('tools/call', { name: 'search_sites', arguments: { query: 'example' } })).result.structuredContent.sites;
+    assert.strictEqual(found[0].id, id);
+    assert.strictEqual(found[0].whole_code, 'open to you', 'taken on the web, open over MCP too');
+    const hero = (await rpc('tools/call', { name: 'get_section_code', arguments: { id: `${id}:0` } })).result.content[0].text;
+    assert.ok(hero.includes('no credits spent') && hero.includes('<p>the hero</p>'));
+    assert.ok((await rpc('tools/call', { name: 'get_section_code', arguments: { id: `${id}:1` } })).result.isError, 'a section without its own code says so');
+    const shot = (await rpc('tools/call', { name: 'get_section', arguments: { id: `${id}:0` } })).result.content;
+    assert.strictEqual(shot[1].type, 'image');
+    const read = (await rpc('tools/call', { name: 'read_site_files', arguments: { site: id, paths: ['nope.js'] } })).result;
+    assert.ok(read.isError && /No credits were spent/.test(read.content[0].text));
+    assert.match((await rpc('tools/call', { name: 'get_credits' })).result.content[0].text, /^48 credits left/);
+    const refreshed = await (await tokenOf({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: client.client_id })).json();
+    assert.ok((await rpc('tools/list', {}, refreshed.access_token)).result);
+    assert.strictEqual((await tokenOf({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token })).status, 400, 'a refresh token works once');
+    assert.strictEqual((await call('/account/agents/disconnect', { method: 'POST', headers: { ...member, origin: base } })).status, 303);
+    assert.strictEqual((await call('/mcp', { method: 'POST', headers: { authorization: `Bearer ${refreshed.access_token}`, 'content-type': 'application/json' }, body: '{}' })).status, 401, 'disconnecting ends the agent\'s access');
+    assert.match(await (await call('/mcp', { headers: { accept: 'text/html' } })).text(), /The library,<br>inside your agent/);
 
     const save = (section, headers = member, origin = base) => call('/api/saves', { method: 'POST', headers: { ...headers, origin, 'content-type': 'application/json' }, body: JSON.stringify({ share: id, section }) });
     assert.strictEqual((await save(2, member, 'https://evil.test')).status, 403);
@@ -218,7 +351,8 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     assert.strictEqual((await call('/api/reports', { method: 'POST', body: new URLSearchParams({ id, reason: 'I own this' }) })).status, 200);
     assert.strictEqual((await call(`/s/${id}`)).status, 404);
     assert.strictEqual((await onHost(`${id}.localhost`, '/')).status, 404);
-    assert.ok(!(await (await call('/sections')).text()).includes(`/s/${id}#`));
+    assert.ok(!(await (await call('/discover?view=sections')).text()).includes(`/s/${id}#`));
+    assert.ok(!(await (await call('/')).text()).includes(`/s/${id}`));
     const hiddenHome = await (await call('/admin', { headers: admin })).text();
     assert.match(hiddenHome, /Hidden after a report<b>1<\/b>/);
     assert.ok(hiddenHome.includes('agreed to the terms'));
@@ -230,7 +364,7 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     const kinds = { action: 'kinds', 'kind-0': 'faq', 'kind-1': 'features', 'kind-2': 'pricing', 'kind-3': 'faq' };
     assert.strictEqual((await call(`/admin/shares/${id}`, { method: 'POST', headers: { ...admin, origin: base }, body: new URLSearchParams({ ...kinds, 'kind-1': 'nope' }) })).status, 400);
     assert.strictEqual((await call(`/admin/shares/${id}`, { method: 'POST', headers: { ...admin, origin: base }, body: new URLSearchParams(kinds) })).status, 303);
-    assert.match(await (await call('/sections?type=faq')).text(), new RegExp(`/s/${id}#section-0`));
+    assert.match(await (await call('/discover?view=sections&type=faq')).text(), new RegExp(`/s/${id}#section-0`));
     assert.match(await (await call('/privacy')).text(), /Delete|delete/);
     assert.strictEqual((await call('/account/delete', { method: 'POST', headers: { ...member, origin: 'https://evil.test' } })).status, 403);
     const again = await signInWith('github');

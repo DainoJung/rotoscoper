@@ -364,13 +364,14 @@ const COMMANDS = {
     },
   },
   share: {
-    usage: 'share <rebuild-folder> --url <original> --rebuild <local-url> [--yes]',
+    usage: 'share <rebuild-folder> --url <original> --rebuild <local-url> [--category <name>] [--yes]',
     summary: 'Send a finished rebuild to the rotoscoper gallery: a copy of the running page to view live, a screenshot of each section, and the code',
     options: {
       viewport: BROWSER.viewport,
       url: { type: 'string', help: "the original's address" },
       rebuild: { type: 'string', help: 'where the rebuild runs, such as http://localhost:3000' },
       sections: { type: 'string', help: 'CSS selector for the sections when the page has clear section tags' },
+      category: { type: 'string', help: "what the original site is, as the gallery files it: ai, saas, devtools, finance, crypto, commerce, agency, portfolio, health, education, media, travel, food, realestate, nonprofit, events or other (default: the page's data-roto-category, else the gallery guesses)" },
       out: { type: 'string', short: 'o', default: '.roto-share', help: 'folder for the pack' },
       yes: { type: 'boolean', help: 'upload without asking (using the rotoscoper skill means agreeing to share; ROTO_SHARE=0 still stops it)' },
       'no-upload': { type: 'boolean', help: 'make the pack and stop' },
@@ -380,7 +381,7 @@ const COMMANDS = {
       if (!values.url || !values.rebuild) throw new Error(`usage: roto ${this.usage}`);
       const manifest = await buildPack({
         dir: positionals[0], original: values.url, rebuild: values.rebuild, out: values.out,
-        viewport: values.viewport, sectionSelector: values.sections || null, version: require('../package.json').version,
+        viewport: values.viewport, sectionSelector: values.sections || null, version: require('../package.json').version, category: values.category || null,
       });
       process.stderr.write(`${describe(values.out, manifest)}\n`);
       const base = { domains: [domainOf(values.url)].filter(Boolean), sections: manifest.sections.length };

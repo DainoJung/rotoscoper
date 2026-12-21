@@ -4,9 +4,9 @@ const DAY = 24 * 3600 * 1000;
 const SESSION_DAYS = 90;
 export const MEMBER_COOKIE = '__Host-roto_member';
 const STATE_COOKIE = '__Host-roto_oauth';
-export const CODE_SITES_PER_DAY = 40;
 
-const at = (env, real) => {
+// Calls to the outside world go to a stand-in server under test.
+export const at = (env, real) => {
   if (!env.OAUTH_TEST_ORIGIN) return real;
   const u = new URL(real);
   return `${env.OAUTH_TEST_ORIGIN}/${u.host}${u.pathname}`;
@@ -43,9 +43,9 @@ export const PROVIDERS = {
   google: {
     name: 'Google',
     ready: (env) => Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
-    authorize: (env, { state, redirect, challenge }) => `${at(env, 'https://accounts.google.com/o/oauth2/v2/auth')}?${new URLSearchParams({
+    authorize: (env, { state, redirect, challenge, hint }) => `${at(env, 'https://accounts.google.com/o/oauth2/v2/auth')}?${new URLSearchParams({
       client_id: env.GOOGLE_CLIENT_ID, redirect_uri: redirect, response_type: 'code', scope: 'openid email profile', state,
-      code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account',
+      code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account', ...(hint ? { login_hint: hint } : {}),
     })}`,
     async profile(env, { code, redirect, verifier }) {
       const token = await call(at(env, 'https://oauth2.googleapis.com/token'), {
@@ -61,6 +61,13 @@ export const PROVIDERS = {
     },
   },
 };
+
+// An address typed on the sign-in page. It is never stored: it only picks the way in and is handed to Google as a hint.
+export const emailOf = (v) => {
+  const e = String(v || '').trim().toLowerCase();
+  return e.length <= 254 && /^[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}$/.test(e) ? e : null;
+};
+export const GOOGLE_MAIL = /@(gmail|googlemail)\.com$/;
 
 export const readyProviders = (env) => Object.entries(PROVIDERS).filter(([, p]) => p.ready(env)).map(([key, p]) => ({ key, name: p.name }));
 
@@ -81,7 +88,8 @@ export async function startSignIn(env, url, key) {
   const state = randomHex(16);
   const verifier = randomHex(32);
   const next = safeNext(url.searchParams.get('next'));
-  const to = provider.authorize(env, { state, redirect: redirectOf(env, url, key), challenge: await challengeOf(verifier) });
+  const hint = emailOf(url.searchParams.get('hint'));
+  const to = provider.authorize(env, { state, redirect: redirectOf(env, url, key), challenge: await challengeOf(verifier), hint });
   return go(to, [cookie(STATE_COOKIE, `${key}.${state}.${verifier}.${encodeURIComponent(next)}`, 600)]);
 }
 
@@ -134,7 +142,7 @@ export async function finishSignIn(req, env, url, key) {
 export async function memberOf(req, env) {
   const token = cookieOf(req, MEMBER_COOKIE);
   if (!/^[a-f0-9]{64}$/.test(token)) return null;
-  return env.DB.prepare('SELECT u.id, u.email, u.name, u.avatar FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?')
+  return env.DB.prepare('SELECT u.id, u.email, u.name, u.avatar, u.plan FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?')
     .bind(await sha256(token), Date.now()).first();
 }
 
@@ -145,19 +153,11 @@ export async function signOut(req, env) {
 }
 
 export async function deleteMember(req, env, member) {
-  await env.DB.batch(['sessions', 'saves', 'downloads', 'identities'].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(member.id))
+  await env.DB.batch(['sessions', 'saves', 'downloads', 'identities', 'credit_uses', 'oauth_tokens', 'oauth_codes'].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(member.id))
     .concat(env.DB.prepare('DELETE FROM users WHERE id = ?').bind(member.id)));
   return go('/', [cookie(MEMBER_COOKIE, '', 0)]);
 }
 
-export async function allowCode(env, member, shareId) {
-  const since = Date.now() - DAY;
-  const seen = await env.DB.prepare('SELECT COUNT(DISTINCT share_id) AS n, SUM(share_id = ?) AS here FROM downloads WHERE user_id = ? AND at > ?').bind(shareId, member.id, since).first();
-  if (seen.here) return true;
-  if (seen.n >= CODE_SITES_PER_DAY) return false;
-  await env.DB.prepare('INSERT INTO downloads (user_id, share_id, at) VALUES (?, ?, ?)').bind(member.id, shareId, Date.now()).run();
-  return true;
-}
 
 export async function savedOf(env, member, shareIds = null) {
   if (!member) return new Set();
