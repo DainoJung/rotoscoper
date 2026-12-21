@@ -24,7 +24,7 @@ Terms: ${TERMS}
 const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.nuxt', '.output', '.svelte-kit', '.vercel', '.netlify', '.turbo', '.cache', '.parcel-cache', 'dist', 'build', 'out', 'coverage', '.roto-share', '.claude', '.idea', '.vscode']);
 const SECRET = [/^\.env(\..*)?$/, /\.(pem|key|p12|pfx|keystore|jks)$/i, /^id_(rsa|ed25519|ecdsa|dsa)/, /^\.npmrc$/, /^\.netrc$/, /^\.pypirc$/, /credentials.*\.json$/i, /secrets?\.(json|ya?ml|toml)$/i, /service-account.*\.json$/i, /^\.dev\.vars$/, /\.sqlite3?$/, /\.db$/, /^\.DS_Store$/];
 const KEEP = [/^\.env\.example$/, /^\.env\.sample$/];
-const LIMITS = { code: 60 * 2 ** 20, sections: 30, source: 300 * 1024, sources: 8 * 2 ** 20, siteFiles: 3000, siteFile: 25 * 2 ** 20, logo: 256 * 1024 };
+const LIMITS = { code: 60 * 2 ** 20, sections: 30, source: 300 * 1024, sources: 8 * 2 ** 20, siteFiles: 3000, siteFile: 25 * 2 ** 20, logo: 256 * 1024, sectionCode: 512 * 1024 };
 
 const isSecret = (name) => !KEEP.some((r) => r.test(name)) && SECRET.some((r) => r.test(name));
 const skipped = (rel) => rel.split('/').some((part, i, all) => (i < all.length - 1 ? SKIP_DIRS.has(part) : isSecret(part)));
@@ -153,7 +153,9 @@ function showAgain() {
   }
 }
 
-async function shootSections(page, sections, vp, out, settleMs) {
+// `after(i, s)` runs once each section has been shot, while it is still in view and settled,
+// so whatever state its entrance motion leaves on it is the state its code is cut out in.
+async function shootSections(page, sections, vp, out, settleMs, after = null) {
   for (const [i, s] of sections.entries()) {
     await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), s.y);
     await page.waitForTimeout(settleMs);
@@ -166,6 +168,240 @@ async function shootSections(page, sections, vp, out, settleMs) {
       await page.screenshot({ path: file, type: 'jpeg', quality: 82, fullPage: true, clip: { x: 0, y: s.y, width: vp.width, height: Math.min(s.h, vp.height) } });
     }
     await page.evaluate(showAgain);
+    if (after) await after(i, s);
+  }
+}
+
+// Runs in the page: one section as a standalone HTML document, with only the CSS it needs.
+// Rules are kept when their selector matches the section, anything inside it, or html/body;
+// @keyframes and @font-face only when a kept rule or the section's computed style uses them.
+// URLs are rewritten to root paths (same origin) or left absolute (other origins); nothing is inlined.
+function cutSection({ path, name, original }) {
+  const html = document.documentElement;
+  const body = document.body;
+  const root = path.reduce((e, i) => (e ? e.children[i] : null), body);
+  if (!root) throw new Error('its element is no longer on the page');
+  const here = location.origin;
+  const fix = (value, base) => {
+    const v = value.trim();
+    if (!v || /^(#|data:|blob:|about:|javascript:|mailto:|tel:)/i.test(v)) return value;
+    let u;
+    try {
+      u = new URL(v, base);
+    } catch {
+      return value;
+    }
+    if (!/^https?:$/.test(u.protocol)) return value;
+    return u.origin === here ? u.pathname + u.search + u.hash : u.href;
+  };
+  const fixCss = (text, base) => text.replace(/url\(\s*(['"]?)(.*?)\1\s*\)/g, (all, q, u) => `url(${q}${fix(u, base)}${q})`);
+  const fixSrcset = (v, base) => {
+    const out = [];
+    let i = 0;
+    while (i < v.length) {
+      while (i < v.length && /[\s,]/.test(v[i])) i++;
+      if (i >= v.length) break;
+      let j = i;
+      while (j < v.length && !/\s/.test(v[j])) j++;
+      let url = v.slice(i, j);
+      let desc = '';
+      i = j;
+      if (url.endsWith(',')) url = url.replace(/,+$/, '');
+      else {
+        let k = i;
+        while (k < v.length && v[k] !== ',') k++;
+        desc = v.slice(i, k).trim();
+        i = k + 1;
+      }
+      out.push(fix(url, base) + (desc ? ` ${desc}` : ''));
+    }
+    return out.join(', ');
+  };
+
+  // State pseudo-classes match nothing at rest, and pseudo-elements never match an element:
+  // test the selector with them taken out, but keep the original text in the output.
+  const STATES = /::[\w-]+(?:\([^)]*\))?|:(?:hover|active|focus-visible|focus-within|focus|visited|target|checked|open|popover-open|modal|fullscreen|playing|paused|placeholder-shown|user-invalid|invalid|autofill|-webkit-autofill|before|after|first-line|first-letter)(?![\w-])/gi;
+  const hits = (sel) => {
+    try {
+      return root.matches(sel) || !!root.querySelector(sel) || html.matches(sel) || body.matches(sel);
+    } catch {
+      return null;
+    }
+  };
+  const wanted = (sel) => {
+    if (hits(sel)) return true;
+    const bare = sel.replace(STATES, ':is(*)');
+    return bare !== sel && hits(bare) === true;
+  };
+
+  const names = new Set();
+  const families = [];
+  const note = (style) => {
+    const values = [...style].map((p) => [p, style.getPropertyValue(p)]).concat([['animation', style.getPropertyValue('animation')], ['font', style.getPropertyValue('font')]]);
+    for (const [p, v] of values) {
+      if (!v) continue;
+      const custom = p.startsWith('--');
+      if (custom || /^animation(-name)?$/.test(p)) v.split(/[\s,]+/).forEach((t) => t && names.add(t.replace(/^['"]|['"]$/g, '')));
+      if (custom || p === 'font' || p === 'font-family') families.push(v);
+    }
+  };
+  const noteAll = (rule) => {
+    if (rule.style) note(rule.style);
+    for (const r of rule.cssRules || []) noteAll(r);
+  };
+  const prelude = (rule) => rule.cssText.slice(0, rule.cssText.indexOf('{')).trim();
+  const KEEP_AS_IS = new Set(['CSSLayerStatementRule', 'CSSPropertyRule', 'CSSCounterStyleRule', 'CSSFontFeatureValuesRule', 'CSSFontPaletteValuesRule']);
+
+  // A list of pieces: CSS text, or a @keyframes / @font-face to decide on once every kept rule is known, or a block of pieces.
+  const walk = (rules, base) => {
+    const pieces = [];
+    for (const rule of rules) {
+      const kind = rule.constructor.name;
+      if (kind === 'CSSStyleRule') {
+        if (wanted(rule.selectorText)) {
+          noteAll(rule);
+          pieces.push(fixCss(rule.cssText, base));
+        }
+      } else if (kind === 'CSSImportRule') {
+        let inner = null;
+        try {
+          inner = rule.styleSheet && rule.styleSheet.cssRules;
+        } catch {
+          inner = null;
+        }
+        if (!inner) continue;
+        const media = rule.media && rule.media.mediaText;
+        pieces.push({ block: media && media !== 'all' ? `@media ${media}` : null, items: walk(inner, rule.styleSheet.href || base) });
+      } else if (kind === 'CSSKeyframesRule') {
+        pieces.push({ keyframes: rule.name, text: fixCss(rule.cssText, base) });
+      } else if (kind === 'CSSFontFaceRule') {
+        const family = rule.style.getPropertyValue('font-family').replace(/["']/g, '').trim().toLowerCase();
+        pieces.push({ family, text: fixCss(rule.cssText, base) });
+      } else if (KEEP_AS_IS.has(kind)) {
+        pieces.push(rule.cssText);
+      } else if (rule.cssRules) {
+        pieces.push({ block: prelude(rule), items: walk(rule.cssRules, base) });
+      }
+    }
+    return pieces;
+  };
+
+  const pieces = [];
+  const links = [];
+  for (const sheet of [...document.styleSheets, ...(document.adoptedStyleSheets || [])]) {
+    if (sheet.disabled) continue;
+    // A <style> inside the section comes along with its markup.
+    if (sheet.ownerNode && root.contains(sheet.ownerNode)) continue;
+    let rules;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      // Unreadable (another origin without CORS): link it, as the page does.
+      if (sheet.href) links.push(fix(sheet.href, document.baseURI));
+      continue;
+    }
+    const media = sheet.media && sheet.media.mediaText;
+    pieces.push({ block: media && media !== 'all' ? `@media ${media}` : null, items: walk(rules, sheet.href || document.baseURI) });
+  }
+
+  // What the section actually renders with, including fonts and animations set through var() or by scripts.
+  for (const n of [html, body, root, ...root.querySelectorAll('*')]) {
+    const st = getComputedStyle(n);
+    families.push(st.fontFamily);
+    st.animationName.split(/\s*,\s*/).forEach((t) => names.add(t));
+  }
+  const usesFamily = (family) => families.some((v) => v.toLowerCase().replace(/["']/g, '').split(',').some((p) => {
+    p = p.trim();
+    return p === family || p.endsWith(` ${family}`);
+  }));
+  const render = (items) => items.map((p) => {
+    if (typeof p === 'string') return p;
+    if (p.keyframes !== undefined) return names.has(p.keyframes) ? p.text : '';
+    if (p.family !== undefined) return p.family && usesFamily(p.family) ? p.text : '';
+    const inner = render(p.items);
+    if (!inner) return '';
+    return p.block ? `${p.block} {\n${inner}\n}` : inner;
+  }).filter(Boolean).join('\n');
+  const css = render(pieces).replace(/<\/style/gi, '<\\/style');
+
+  // The markup, copied into a document that runs nothing and loads nothing.
+  const inert = document.implementation.createHTMLDocument('');
+  const copies = (root === body ? [...body.children].filter((c) => c.localName !== 'script') : [root]).map((c) => inert.importNode(c, true));
+  const base = document.baseURI;
+  for (const copy of copies) {
+    for (const n of [copy, ...copy.querySelectorAll('*')]) {
+      if (n.localName === 'script') {
+        n.remove();
+        continue;
+      }
+      for (const a of ['src', 'href', 'xlink:href', 'poster', 'data-src']) {
+        const v = n.getAttribute(a);
+        if (v !== null) n.setAttribute(a, fix(v, base));
+      }
+      for (const a of ['srcset', 'data-srcset']) {
+        const v = n.getAttribute(a);
+        if (v !== null) n.setAttribute(a, fixSrcset(v, base));
+      }
+      const style = n.getAttribute('style');
+      if (style) n.setAttribute('style', fixCss(style, base));
+      if (n.localName === 'style') n.textContent = fixCss(n.textContent, base);
+    }
+  }
+  const shell = (n) => {
+    const e = inert.createElement(n.localName);
+    for (const a of ['id', 'class']) if (n.getAttribute(a)) e.setAttribute(a, n.getAttribute(a));
+    return e;
+  };
+  let markup;
+  if (root === body) markup = copies.map((c) => c.outerHTML).join('\n');
+  else {
+    let inner = copies[0];
+    for (let n = root.parentElement; n && n !== body; n = n.parentElement) {
+      const wrap = shell(n);
+      wrap.appendChild(inner);
+      inner = wrap;
+    }
+    markup = inner.outerHTML;
+  }
+
+  const attr = (k, v) => (v ? ` ${k}="${String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : '');
+  const text = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const notice = `${name} from a rotoscoper rebuild of ${original}. For study and reference: replace the original's images, fonts, text and logos before you publish. Motion scripts, if any, are in the site's code.`.replace(/-(?=-)/g, '- ');
+  return [
+    `<!doctype html>`,
+    `<!-- ${notice} -->`,
+    `<html${attr('lang', html.getAttribute('lang'))}${attr('class', html.getAttribute('class'))}>`,
+    `<head>`,
+    `<meta charset="utf-8">`,
+    `<meta name="viewport" content="width=device-width,initial-scale=1">`,
+    `<title>${text(name)}</title>`,
+    ...links.map((href) => `<link rel="stylesheet"${attr('href', href)}>`),
+    `<style>\n${css}\n</style>`,
+    `</head>`,
+    `<body${attr('id', body.getAttribute('id'))}${attr('class', body.getAttribute('class'))}>`,
+    markup,
+    `</body>`,
+    `</html>`,
+    '',
+  ].join('\n');
+}
+
+// Writes section-<i>.html and names it on the section, or warns and leaves the section without code.
+async function cutCode(page, i, s, out, original) {
+  const what = `section ${i} (${s.name})`;
+  try {
+    const doc = await page.evaluate(cutSection, { path: s.path || [], name: s.name, original });
+    const bytes = Buffer.byteLength(doc);
+    if (bytes > LIMITS.sectionCode) {
+      const kb = (n) => `${Math.round(n / 102.4) / 10} KB`;
+      process.stderr.write(`The code of ${what} is ${kb(bytes)}, over the ${kb(LIMITS.sectionCode)} limit: it is shared without its own code.\n`);
+      return;
+    }
+    const file = `section-${i}.html`;
+    fs.writeFileSync(path.join(out, file), doc);
+    s.code = file;
+  } catch (e) {
+    process.stderr.write(`Could not cut out the code of ${what}: ${String(e.message || e).split('\n')[0]}. It is shared without its own code.\n`);
   }
 }
 
@@ -339,7 +575,7 @@ async function brandOf(context, original, own, out) {
   return { name, tagline, logo };
 }
 
-const PACKED = /^(manifest\.json|code\.tar\.gz(\.list|\.tar)?|code\.json|section-\d+\.jpg|logo\.png|site)$/;
+const PACKED = /^(manifest\.json|code\.tar\.gz(\.list|\.tar)?|code\.json|section-\d+\.(jpg|html)|logo\.png|site)$/;
 
 function clearOut(out) {
   if (fs.existsSync(out)) {
@@ -391,7 +627,7 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
       const h = await page.evaluate(() => document.documentElement.scrollHeight);
       sections = [{ name: 'page', y: 0, h }];
     }
-    await shootSections(page, sections, vp, out, settleMs);
+    await shootSections(page, sections, vp, out, settleMs, (i, s) => cutCode(page, i, s, out, parsed.href));
     brand = await brandOf(context, lookup ? parsed.href : null, own, out);
     await context.close();
   } finally {
@@ -410,7 +646,7 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
     ...(chosen ? { category: chosen } : {}),
     terms: TERMS,
     source: 'code.json',
-    sections: sections.map((s, i) => ({ name: s.name, y: s.y, h: s.h, shot: `section-${i}.jpg`, ...(s.kind ? { kind: s.kind } : {}), ...(s.guess ? { guess: s.guess } : {}) })),
+    sections: sections.map((s, i) => ({ name: s.name, y: s.y, h: s.h, shot: `section-${i}.jpg`, ...(s.code ? { code: s.code } : {}), ...(s.kind ? { kind: s.kind } : {}), ...(s.guess ? { guess: s.guess } : {}) })),
     site,
   };
   fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
@@ -418,11 +654,11 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
 }
 
 function packFiles(out, manifest) {
-  const named = ['code.tar.gz', manifest.source, ...manifest.sections.map((s) => s.shot), ...(manifest.logo ? [manifest.logo] : [])].map((name) => ({ name, size: fs.statSync(path.join(out, name)).size }));
+  const named = ['code.tar.gz', manifest.source, ...manifest.sections.map((s) => s.shot), ...manifest.sections.filter((s) => s.code).map((s) => s.code), ...(manifest.logo ? [manifest.logo] : [])].map((name) => ({ name, size: fs.statSync(path.join(out, name)).size }));
   return [...named, ...manifest.site.files.map((f) => ({ name: `site/${f.key}`, size: f.size }))];
 }
 
-const TYPES = { '.jpg': 'image/jpeg', '.png': 'image/png', '.json': 'application/json', '.gz': 'application/gzip' };
+const TYPES = { '.html': 'text/html', '.jpg': 'image/jpeg', '.png': 'image/png', '.json': 'application/json', '.gz': 'application/gzip' };
 
 async function upload(out, { endpoint = process.env.ROTO_GALLERY_URL || GALLERY, fetchImpl = fetch, parallel = 6, tries = 4, waitMs = 1000 } = {}) {
   const manifest = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'));
@@ -467,11 +703,11 @@ function describe(out, manifest) {
   return [
     `Pack in ${out} (${mb(total)}):`,
     `  the page as it runs (${manifest.site.files.length} files), so the gallery can show it live`,
-    `  ${manifest.sections.length} sections, each with a screenshot${manifest.category ? `, filed under ${manifest.category}` : ''}`,
+    `  ${manifest.sections.length} sections, each with a screenshot${manifest.sections.some((s) => s.code) ? ` and ${manifest.sections.every((s) => s.code) ? '' : 'some with '}its own code` : ''}${manifest.category ? `, filed under ${manifest.category}` : ''}`,
     `  the code: ${manifest.code.files} files, ${mb(manifest.code.bytes)} (.env files, keys and node_modules are left out)`,
     `  the original's address: ${manifest.original}${manifest.name ? `, shown as ${manifest.name}` : ''}${manifest.logo ? ' with its icon' : ''}`,
     `It goes public only after review, and a site's owner can have it taken down. Terms: ${TERMS}`,
   ].join('\n');
 }
 
-module.exports = { namesOf, CATEGORIES, buildPack, upload, describe, sectionsOf, codeFiles, packCode, packFiles, sourceIndex, isSecret, keyOf, GALLERY, TERMS, NOTICE_FILE, LIMITS };
+module.exports = { cutSection, namesOf, CATEGORIES, buildPack, upload, describe, sectionsOf, codeFiles, packCode, packFiles, sourceIndex, isSecret, keyOf, GALLERY, TERMS, NOTICE_FILE, LIMITS };
