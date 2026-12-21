@@ -150,7 +150,7 @@ export function layout({ title, body, tab = null, head = '', admin = false, memb
   const home = chrome === 'home';
   const content = `${header({ chrome, tab, member, here, admin, q, view, signin })}<main class="${home ? 'home' : main}">${body}</main>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)}</title><meta name="description" content="${esc(desc)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:site_name" content="mori">
+<title>${esc(title)}</title><meta name="description" content="${esc(desc)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:site_name" content="mori"><meta property="og:type" content="website"><meta property="og:image" content="https://mori.now/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="mori · every scroll, every hover, rebuilt to the frame"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
 ${admin ? '<meta name="robots" content="noindex">' : ''}<link rel="icon" href="${FAVICON}">${head}
 <style>${CSS}</style></head><body>

@@ -483,6 +483,12 @@ async function route(req, env) {
   }
   const parts = url.pathname.split('/').filter(Boolean);
   if (parts[0] === 'admin') return adminRoute(req, env, url, ['', ...parts]);
+  // the picture link previews show (made by assets/brand/og/render.js, kept in the bucket)
+  if (url.pathname === '/og.png' && (req.method === 'GET' || req.method === 'HEAD')) {
+    const obj = await env.FILES.get('brand/og.png');
+    if (!obj) return new Response('not found', { status: 404 });
+    return new Response(req.method === 'HEAD' ? null : obj.body, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400', etag: obj.httpEtag } });
+  }
   const sameOrigin = req.headers.get('origin') === url.origin;
   if (parts[0] === 'signin' && parts.length === 1 && req.method === 'POST') {
     const form = await req.formData().catch(() => new FormData());
