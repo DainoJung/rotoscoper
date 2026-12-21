@@ -575,7 +575,7 @@ async function brandOf(context, original, own, out) {
   return { name, tagline, logo };
 }
 
-const PACKED = /^(manifest\.json|code\.tar\.gz(\.list|\.tar)?|code\.json|section-\d+\.(jpg|html)|logo\.png|site)$/;
+const PACKED = /^(manifest\.json|code\.tar\.gz(\.list|\.tar)?|code\.json|section-\d+\.(jpg|html)|logo\.png|phone\.jpg|site)$/;
 
 function clearOut(out) {
   if (fs.existsSync(out)) {
@@ -592,6 +592,27 @@ function cleanCategory(value, from) {
   return v;
 }
 
+// The rebuild's first screen on a phone (390x844), for the gallery's pictures of a site at more than one width.
+// A rebuild that will not load on a phone is shared without it.
+async function shootPhone(browser, rebuild, out, settleMs) {
+  const vp = parseViewport('phone');
+  const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  try {
+    const page = await context.newPage();
+    await page.goto(rebuild, { waitUntil: 'load', timeout: 60000 });
+    // past a loading screen: the network goes quiet, then the first screen settles
+    await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(Math.max(settleMs, 3000));
+    await page.screenshot({ path: path.join(out, 'phone.jpg'), type: 'jpeg', quality: 82 });
+    return fs.statSync(path.join(out, 'phone.jpg')).size <= 5 * 2 ** 20;
+  } catch (err) {
+    process.stderr.write(`Could not take the phone picture (${err.message.split('\n')[0]}); sharing without it.\n`);
+    return false;
+  } finally {
+    await context.close();
+  }
+}
+
 async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', sectionSelector = null, settleMs = 1000, version = null, category = null, lookup = true }) {
   const parsed = new URL(original);
   let chosen = cleanCategory(category, '--category');
@@ -606,7 +627,7 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
   const index = sourceIndex(dir, listed);
   fs.writeFileSync(path.join(out, 'code.json'), JSON.stringify({ files: [{ path: NOTICE_FILE, size: Buffer.byteLength(notice), text: notice }, ...index.files] }));
   const browser = await launch();
-  let sections, title, site, brand;
+  let sections, title, site, brand, phone = false;
   try {
     const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile, hasTouch: vp.mobile });
     const page = await context.newPage();
@@ -630,6 +651,7 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
     await shootSections(page, sections, vp, out, settleMs, (i, s) => cutCode(page, i, s, out, parsed.href));
     brand = await brandOf(context, lookup ? parsed.href : null, own, out);
     await context.close();
+    phone = await shootPhone(browser, rebuild, out, settleMs);
   } finally {
     await browser.close();
   }
@@ -640,6 +662,7 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
     ...(brand.name ? { name: brand.name } : {}),
     ...(brand.tagline ? { tagline: brand.tagline } : {}),
     ...(brand.logo ? { logo: brand.logo } : {}),
+    ...(phone ? { phone: 'phone.jpg' } : {}),
     viewport: `${vp.width}x${vp.height}`,
     cli: version,
     code: { file: 'code.tar.gz', files: code.files, bytes: code.bytes },
@@ -654,7 +677,7 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
 }
 
 function packFiles(out, manifest) {
-  const named = ['code.tar.gz', manifest.source, ...manifest.sections.map((s) => s.shot), ...manifest.sections.filter((s) => s.code).map((s) => s.code), ...(manifest.logo ? [manifest.logo] : [])].map((name) => ({ name, size: fs.statSync(path.join(out, name)).size }));
+  const named = ['code.tar.gz', manifest.source, ...manifest.sections.map((s) => s.shot), ...manifest.sections.filter((s) => s.code).map((s) => s.code), ...(manifest.logo ? [manifest.logo] : []), ...(manifest.phone ? [manifest.phone] : [])].map((name) => ({ name, size: fs.statSync(path.join(out, name)).size }));
   return [...named, ...manifest.site.files.map((f) => ({ name: `site/${f.key}`, size: f.size }))];
 }
 
