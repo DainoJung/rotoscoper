@@ -42,8 +42,6 @@ Run `npm test` before opening the pull request.
 
 ## Backlog (from field runs)
 
-- `roto measure` scrolls the whole page inside one `page.evaluate`, which times out (CDP) on very long pages, such as a 200,000px list. It should scroll from outside, step by step.
-- `roto measure` stores each section's DOM path up front. When the page inserts an element at the start of `<body>` during the scroll, the paths shift and later sections are lost. It should look each section up again just before measuring it.
 - Pages behind a login can't be measured, since the headless browser is logged out. The workaround was running `measureSection` in the user's own browser. A `--storage-state <file>` or a `--cdp <endpoint>` option would cover it.
 - `roto compare` doesn't report where a section starts (its y), only its height and the blocks inside it.
 - `roto compare` pairs a hero's round button with the image layer under it and reports a radius difference that isn't there.

@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { parseArgs } = require('node:util');
 const { withPages, openPage, launch } = require('./browser.js');
-const { measure, scrollThrough } = require('./section-geometry.js');
+const { measure, scrollPage } = require('./section-geometry.js');
 const { compareDumps, compareStats, parseDump } = require('./compare.js');
 const { extract } = require('./motion-extract.js');
 const { scrollSequence } = require('./scroll-sequence.js');
@@ -268,7 +268,7 @@ const COMMANDS = {
       if (!values.out) throw new Error(`usage: roto ${this.usage}`);
       fs.mkdirSync(path.dirname(path.resolve(values.out)), { recursive: true });
       await withPages([positionals[0]], browserOptions(values), async (page) => {
-        if (values.full || values.section) await page.evaluate(scrollThrough, {});
+        if (values.full || values.section) await scrollPage(page);
         if (values.section) return page.locator(values.section).first().screenshot({ path: values.out });
         await page.evaluate((yy) => scrollTo(0, yy), +values.scroll);
         if (+values.scroll) await page.waitForTimeout(800);
