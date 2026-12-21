@@ -220,10 +220,21 @@ body.locked{overflow:hidden}
 .hd-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:999px;color:var(--ink);transition:background .15s}.hd-icon:hover{background:var(--hover)}.hd-icon svg{width:19px;height:19px}
 .hero{padding:152px 0 0;text-align:center}
 .hx{font-size:clamp(46px,6.6vw,88px);line-height:1.04;letter-spacing:-.045em;font-weight:700;margin:0 auto;max-width:1000px}
-.ic{position:relative;display:inline-block;width:.8em;height:.8em;margin:0 .06em;vertical-align:-.08em;border-radius:.2em;overflow:hidden;background:var(--sunk2);box-shadow:0 2px 10px rgba(0,0,0,.12);perspective:400px}
-.ic .mark{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;font-size:.42em;letter-spacing:0;opacity:0;transform:rotateX(90deg);transition:opacity .35s,transform .5s var(--ease)}
-.ic .mark.pic{background:#fff;box-shadow:none}
-.ic .mark.on{opacity:1;transform:none}
+/* the headline's logo tiles, after Mobbin's hero (its measured sizes and timings): each line rises out of a blur, then a
+   space opens in it and a tile pops in; the tiles then turn over one at a time, a random one every 2s */
+.hx{--icon:.85em;--drop:.075em;--gap:.2em;--closed:.194em}
+.hl{display:block;margin:-24px;padding:24px;animation:hlIn .5s backwards}.hl:nth-child(2){animation-delay:60ms}.hl:nth-child(3){animation-delay:.12s}
+@keyframes hlIn{0%{opacity:.15;filter:blur(8px);transform:translateY(.25em)}}
+.slot{position:relative;display:inline-block;height:0;width:var(--closed);animation:slotOpen 260ms cubic-bezier(.16,1,.3,1) var(--d) both}
+@keyframes slotOpen{from{width:var(--closed)}to{width:calc(var(--icon) + 2 * var(--gap))}}
+.slot-in{position:absolute;left:50%;bottom:calc(-1 * var(--drop));width:var(--icon);height:var(--icon);transform:translateX(-50%);animation:slotIn 440ms ease-out calc(var(--d) + 90ms) both}
+@keyframes slotIn{0%{opacity:0;transform:translateX(-50%) scale(.72);filter:blur(7px)}45%{opacity:1;transform:translateX(-50%) scale(1.02);filter:blur(0)}68%{transform:translateX(-50%) scale(.995)}85%{transform:translateX(-50%) scale(1.001)}to{opacity:1;transform:translateX(-50%) scale(1);filter:blur(0)}}
+.ic{position:relative;display:block;width:100%;height:100%;padding:0;border:0;background:none;border-radius:22%;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ic .mark{position:absolute;inset:0;width:100%;height:100%;border-radius:22%;font-size:.42em;letter-spacing:0;opacity:0;transform:scale(.78);filter:blur(7px)}
+.ic .mark.pic{background:none;box-shadow:none;overflow:visible}
+.ic .mark img{border-radius:22%}
+.ic .mark.on{opacity:1;transform:none;filter:none}
+@media (prefers-reduced-motion:reduce){.hl,.slot,.slot-in{animation:none}.slot{width:calc(var(--icon) + 2 * var(--gap))}}
 .hero .sub{font-size:clamp(17px,1.5vw,20px);line-height:1.45;color:var(--soft);max-width:620px;margin:32px auto 48px}
 .ctas{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
 .demo{margin:96px auto 0;max-width:1200px;padding:40px 40px 0;border-radius:32px;background:var(--sunk);overflow:hidden}
@@ -722,18 +733,50 @@ export const JS = `<script>
     new IntersectionObserver((es) => es.forEach((en) => (en.isIntersecting ? start() : stop()))).observe(el);
   };
 
-  // home: the logos inside the headline turn over one after another
-  const ics = $$('.ic');
-  if (ics.length && !reduce) {
-    let n = 0;
-    setInterval(() => {
-      const ic = ics[n % ics.length], imgs = [...ic.children];
-      n++;
-      if (imgs.length < 2) return;
-      const k = imgs.findIndex((i) => i.classList.contains('on'));
-      imgs[k].classList.remove('on');
-      imgs[(k + 1) % imgs.length].classList.add('on');
-    }, 900);
+  // home: the headline's tiles turn over as Mobbin's do: each shuffles its logos, a random tile (never the same twice running)
+  // pops the next one in every 2s from 2.5s on, hovering a tile holds the turn and clicking one turns it at once
+  const tiles = $$('.ic').map((btn) => {
+    const layers = [...btn.children];
+    for (let i = layers.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [layers[i], layers[j]] = [layers[j], layers[i]]; }
+    layers.forEach((l) => btn.appendChild(l));
+    if (layers[0]) layers[0].classList.add('on');
+    return { btn, step: 0 };
+  });
+  if (tiles.length) {
+    const show = (el, on) => {
+      if (el.animate && !reduce) {
+        if (on) {
+          el.animate([{ transform: 'scale(.72)' }, { transform: 'scale(1.02)', offset: .45 }, { transform: 'scale(.995)', offset: .68 }, { transform: 'scale(1.001)', offset: .85 }, { transform: 'scale(1)' }], { duration: 440, easing: 'ease-out' });
+          el.animate([{ opacity: 0, filter: 'blur(7px)' }, { opacity: 1, filter: 'blur(0px)' }], { duration: 198, easing: 'ease-out' });
+        } else el.animate([{ opacity: 1, transform: 'scale(1)', filter: 'blur(0px)' }, { opacity: 0, transform: 'scale(.78)', filter: 'blur(7px)' }], { duration: 240, easing: 'ease-out' });
+      }
+      el.classList.toggle('on', on);
+    };
+    let last = -1;
+    const turn = (i) => {
+      const t = tiles[i], layers = [...t.btn.children];
+      last = i;
+      if (layers.length < 2) return;
+      const k = Math.max(0, layers.findIndex((l) => l.classList.contains('on')));
+      show(layers[k], false);
+      show(layers[(k + 1) % layers.length], true);
+    };
+    tiles.forEach((t, i) => t.btn.addEventListener('click', () => turn(i)));
+    const many = tiles.map((_, i) => i).filter((i) => tiles[i].btn.children.length > 1);
+    if (many.length && !reduce) {
+      let timer, due, left = 2540, held = false;
+      const plan = (ms) => { due = performance.now() + ms; timer = setTimeout(tick, ms); };
+      const tick = () => {
+        const pool = many.length > 1 ? many.filter((i) => i !== last) : many;
+        turn(pool[Math.floor(Math.random() * pool.length)]);
+        plan(440 + 1600);
+      };
+      plan(left);
+      tiles.forEach((t) => {
+        t.btn.addEventListener('mouseenter', () => { if (held) return; held = true; clearTimeout(timer); left = Math.max(0, due - performance.now()); });
+        t.btn.addEventListener('mouseleave', () => { if (!held) return; held = false; plan(left); });
+      });
+    }
   }
 
   // home: the app picture scrolls as far as its content goes

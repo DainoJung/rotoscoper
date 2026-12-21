@@ -83,6 +83,8 @@ export const setBrandfetch = (id) => {
 const BUILDERS = /(^|\.)(framer\.(website|app|ai|media|photos)|webflow\.io|vercel\.app|netlify\.app|github\.io|pages\.dev|workers\.dev|wixsite\.com|squarespace\.com|carrd\.co|notion\.site|super\.site|lovable\.app|replit\.app|web\.app|firebaseapp\.com|herokuapp\.com|onrender\.com|fly\.dev|myshopify\.com|typedream\.app|bolt\.host)$/;
 const brandfetch = (domain, type = 'icon') => (BRANDFETCH && !BUILDERS.test(domain)
   ? `https://cdn.brandfetch.io/domain/${encodeURIComponent(domain)}/${type === 'icon' ? 'w/128/h/128' : 'h/64'}/fallback/404/${type}?c=${BRANDFETCH}` : '');
+// Stand-ins for the headline's tiles while the library is small: the AI tools people build sites with.
+const AI_LOGOS = ['chatgpt.com', 'claude.ai', 'gemini.google.com', 'cursor.com', 'v0.app', 'lovable.dev', 'perplexity.ai', 'windsurf.com', 'replit.com', 'bolt.new', 'mistral.ai', 'github.com'];
 const siteName = (s) => esc(s.manifest.name || s.domain);
 const tagline = (s) => {
   const { name, title = '', tagline } = s.manifest;
@@ -197,12 +199,15 @@ const RUN = [
 
 export function homePage({ member = null, latest = [], kinds = [], categories = [], sample = [], stats = { sites: 0 } }) {
   const pics = distinct(sample);
-  // The headline's three tiles turn over the sites' logos, as Mobbin's turn over app icons: one site in three per tile.
-  const brands = [...new Map(latest.map((s) => [s.domain, s])).values()];
+  // The headline's three tiles turn over logos as Mobbin's turn over app icons: the library's sites first, then the AI tools
+  // people build with, dealt one in three to each tile (each tile shuffles its own on the page).
+  const sites = [...new Map(latest.map((s) => [s.domain, s])).values()];
+  const ai = AI_LOGOS.filter((d) => !sites.some((s) => s.domain === d)).map((d) => brandfetch(d)).filter(Boolean);
+  const logos = [...sites.map((s) => mark(s)), ...ai.map((src) => `<i class="mark pic"><img src="${esc(src)}" alt="" onerror="this.parentNode.remove()"></i>`)];
   const slot = (j) => {
-    const mine = brands.filter((_, i) => i % 3 === j);
-    const list = mine.length ? mine : brands.slice(j % Math.max(brands.length, 1), j % Math.max(brands.length, 1) + 1);
-    return `<span class="ic" aria-hidden="true">${list.map((s, i) => mark(s).replace('class="mark', `class="mark${i ? '' : ' on'}`)).join('')}</span>`;
+    const mine = logos.filter((_, i) => i % 3 === j);
+    if (!mine.length) return ' ';
+    return `<span class="slot" style="--d:${1400 + 60 * j}ms" aria-hidden="true"><span class="slot-in"><button type="button" class="ic" tabindex="-1" aria-label="Show the next logo">${mine.join('')}</button></span></span>`;
   };
   const join = member ? '' : `<a class="btn dark" href="/signin?next=/discover">Join for free</a>`;
   const appCols = [
@@ -235,7 +240,7 @@ export function homePage({ member = null, latest = [], kinds = [], categories = 
     member,
     here: '/',
     body: `<section class="hero wrap">
-<h1 class="hx">Every ${slot(0)} scroll,<br>every ${slot(1)} hover,<br>rebuilt ${slot(2)} to the frame.</h1>
+<h1 class="hx" aria-label="Every scroll, every hover, rebuilt to the frame."><span class="hl" aria-hidden="true">Every${slot(0)}scroll,</span><span class="hl" aria-hidden="true">every${slot(1)}hover,</span><span class="hl" aria-hidden="true">rebuilt${slot(2)}to the frame.</span></h1>
 <p class="sub">The library of websites rebuilt by coding agents with rotoscoper.<br>Each one runs live, section by section, with its code.</p>
 <div class="ctas">${join}<a class="btn${member ? ' dark' : ''}" href="/discover">Browse the library ${I.arrow}</a></div>
 </section>
