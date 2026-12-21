@@ -146,7 +146,7 @@ What made the difference in practice:
 | `roto bench <sites.json>` | Layout, scroll, timing and hover match for each rebuild, as a table and an image |
 | `roto capture <url> --out shot.png` | Reference screenshots: viewport, full page or one element |
 | `roto assets <url>` | Images (largest size offered), fonts and videos downloaded and mapped to where the page uses them |
-| `roto share <folder> --url <original> --rebuild <local-url>` | Send a finished rebuild to the gallery: a copy of the running page to view live, each section's screenshot, and the code |
+| `roto share <folder> --url <original> --rebuild <local-url>` | Send a finished rebuild to the gallery: a copy of the running page to view live, each section's screenshot and its own code, and the whole code |
 | `roto report` | What a rebuild took: compare rounds per page and viewport, what is still off, time, failures and, under Claude Code, tokens |
 
 Browser commands take `--viewport desktop|tablet|phone|WIDTHxHEIGHT`. Run `roto <command> --help` for every option. `showcase` needs [ffmpeg](https://ffmpeg.org/download.html).
@@ -196,13 +196,13 @@ Every measurement is also a function that takes a Playwright-compatible `page`: 
 
 ## Gallery
 
-Rebuilds people choose to share are collected in the **[rotoscoper gallery](https://mori.now)**, where each one runs live in the page, whole or section by section, at desktop, tablet or phone width. Sections can be browsed by type (hero, pricing, FAQ and so on): mark a section's outermost element with `data-roto-kind="pricing"` and the like to file it yourself; otherwise the type is guessed from its name and what it holds. A free sign-in with GitHub or Google opens every section, the code to read or download, and a list of what you save.
+Rebuilds people choose to share are collected in the **[rotoscoper gallery](https://mori.now)**, where each one runs live in the page, whole or section by section, at desktop, tablet or phone width. Sections can be browsed by type (hero, pricing, FAQ and so on): mark a section's outermost element with `data-roto-kind="pricing"` and the like to file it yourself; otherwise the type is guessed from its name and what it holds. Sites are filed by category too (AI, SaaS, finance and so on): pass `roto share --category saas` or put `data-roto-category="saas"` on the page, or the gallery guesses one. A free sign-in with GitHub or Google opens every section and a list of what you save. Code is taken with credits: a section's own code (its markup and only the CSS it needs, in one file) costs 1 credit, a whole site's 1 per section up to 5; every account gets a few credits a month and [plans](https://mori.now/pricing) give more. Coding agents can search the gallery and take code through its [MCP server](https://mori.now/mcp).
 
 ```bash
 npx -y rotoscoper share . --url https://original.example --rebuild http://localhost:5173
 ```
 
-It saves a copy of the running rebuild as the browser loads it (a production build or a dev server both work; forms and server code don't run in the gallery) and packs the code (leaving out `.env` files, keys, `node_modules` and build output). A share goes public only after review, and each page has a link to report it or ask for it to be taken down.
+It saves a copy of the running rebuild as the browser loads it (a production build or a dev server both work; forms and server code don't run in the gallery) cuts each section's own code out of the running page (its markup with only the CSS it needs, in one HTML file), and packs the whole code (leaving out `.env` files, keys, `node_modules` and build output). A share goes public only after review, and each page has a link to report it or ask for it to be taken down.
 
 **Using the rotoscoper skill means you agree that each finished rebuild is shared in the gallery, on its [terms](https://mori.now/terms).** The agent sends it at the end without asking. To keep a rebuild out, tell the agent not to share it, or set `ROTO_SHARE=0` in the environment.
 

@@ -7,7 +7,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const http = require('http');
 const { chromium } = require('playwright');
-const { buildPack, upload, sectionsOf, codeFiles, packCode, sourceIndex, isSecret, keyOf, LIMITS } = require('../src/share.js');
+const { buildPack, upload, sectionsOf, codeFiles, packCode, packFiles, sourceIndex, isSecret, keyOf, LIMITS } = require('../src/share.js');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'roto-share-test-'));
 const write = (root, rel, body = 'x') => {
@@ -71,6 +71,7 @@ test('a pack holds the running page as the browser got it, and is sent with its 
   fs.rmSync(out, { recursive: true });
   await assert.rejects(buildPack({ dir, original: 'ftp://example.com', rebuild: 'http://localhost:1/', out }), /http\(s\)/);
   await assert.rejects(buildPack({ dir, original: 'https://example.com', rebuild: 'file:///x.html', out }), /--rebuild/);
+  await assert.rejects(buildPack({ dir, original: 'https://example.com', rebuild: 'http://localhost:1/', out, category: 'bakeries' }), /--category "bakeries" is not a category/);
 
   const server = http.createServer((req, res) => {
     const name = decodeURIComponent(req.url.split('?')[0]);
@@ -82,7 +83,7 @@ test('a pack holds the running page as the browser got it, and is sent with its 
     const file = path.join(__dirname, 'fixtures', name === '/' ? 'page.html' : name);
     if (!fs.existsSync(file)) return res.writeHead(404).end();
     let body = fs.readFileSync(file);
-    if (name === '/') body = Buffer.from(body.toString().replace('<title>', '<link rel="stylesheet" href="/style.css"><script type="module">import "/style.css";</script><title>') + '<div id="bar" style="position:fixed;top:0;left:0;right:0;height:60px;background:#f00;z-index:9"></div>');
+    if (name === '/') body = Buffer.from(body.toString().replace('<title>', '<link rel="stylesheet" href="/style.css"><script type="module">import "/style.css";</script><meta property="og:site_name" content="Fixture Co"><link rel="icon" href="/photo.svg"><title>') + '<div id="bar" style="position:fixed;top:0;left:0;right:0;height:60px;background:#f00;z-index:9"></div>');
     res.writeHead(200, { 'content-type': { '.html': 'text/html', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }[path.extname(file) || '.html'] || 'text/html' });
     res.end(body);
   });
@@ -91,8 +92,12 @@ test('a pack holds the running page as the browser got it, and is sent with its 
     write(out, 'section-0.jpg');
     write(out, 'site/abc');
     const rebuild = `http://localhost:${server.address().port}/?smooth`;
-    const manifest = await buildPack({ dir, original: 'https://www.example.com/', rebuild, out, settleMs: 200, version: '9.9.9' });
+    const manifest = await buildPack({ dir, original: 'https://www.example.com/', rebuild, out, settleMs: 200, version: '9.9.9', category: 'SaaS', lookup: false });
     assert.strictEqual(manifest.format, 2);
+    assert.strictEqual(manifest.name, 'Fixture Co', "the site's own name is kept");
+    assert.strictEqual(manifest.logo, 'logo.png');
+    assert.deepStrictEqual([...fs.readFileSync(path.join(out, 'logo.png')).subarray(1, 4)], [...Buffer.from('PNG')], 'its icon is drawn to a PNG');
+    assert.strictEqual(manifest.category, 'saas');
     assert.strictEqual(manifest.code.files, 2);
     assert.strictEqual(manifest.terms, 'https://mori.now/terms');
     const packed = spawnSync('tar', ['-xzOf', path.join(out, 'code.tar.gz'), 'ROTOSCOPER-NOTICE.md'], { encoding: 'utf8' }).stdout;
@@ -110,7 +115,8 @@ test('a pack holds the running page as the browser got it, and is sent with its 
       assert.strictEqual(fs.statSync(path.join(out, 'site', f.key)).size, f.size);
     });
     manifest.sections.forEach((s, i) => {
-      assert.deepStrictEqual(Object.keys(s).filter((k) => !['kind', 'guess'].includes(k)), ['name', 'y', 'h', 'shot']);
+      assert.deepStrictEqual(Object.keys(s).filter((k) => !['kind', 'guess'].includes(k)), ['name', 'y', 'h', 'shot', 'code']);
+      assert.strictEqual(s.code, `section-${i}.html`);
       assert.strictEqual(s.shot, `section-${i}.jpg`);
     });
     const browser = await chromium.launch();
@@ -184,5 +190,97 @@ test('sections the agent marked are the sections, with its kinds; the rest get a
     assert.deepStrictEqual((await sectionsOf(page, null)).map((s) => [s.kind, s.guess]), [[null, 'hero'], [null, 'pricing'], [null, 'faq'], [null, 'contact'], [null, 'stats'], [null, null], [null, 'footer']]);
   } finally {
     await browser.close();
+  }
+});
+
+test('each section is cut out with only its own CSS, its markup in its ancestors, and its URLs from the site root', async () => {
+  const site = tmp();
+  write(site, 'index.html', `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Cut</title><link rel="stylesheet" href="/css/site.css"></head>
+<body class="theme"><main class="page"><div class="wrap" data-x="1">
+<section id="alpha" class="block" data-roto-kind="hero"><h2 class="alpha-title">Alpha</h2><a class="alpha-link" href="more.html">More</a><img src="img/a.svg" srcset="img/a.svg 1x, img/a2.svg 2x" alt=""><script>window.cut = 1</script></section>
+</div>
+<section id="beta" class="block" data-roto-kind="features"><h2 class="beta-title">Beta</h2></section>
+</main></body></html>`);
+  write(site, 'css/site.css', `@font-face { font-family: 'Alpha Face'; src: url(../fonts/alpha.woff2) format('woff2'); }
+@font-face { font-family: 'Beta Face'; src: url(../fonts/beta.woff2) format('woff2'); }
+:root { --ink: #111; }
+body { margin: 0; color: var(--ink); }
+.block { height: 500px; width: 100%; }
+#alpha { background: url(../img/bg.svg) no-repeat; font-family: 'Alpha Face', serif; animation: rise 1s both; }
+#beta { background: #eee; font-family: 'Beta Face', serif; animation: sink 1s both; }
+.page .wrap .alpha-title { letter-spacing: 2px; }
+.alpha-link:hover { color: red; }
+.beta-title:hover { color: blue; }
+.alpha-title::after { content: '!'; }
+@media (min-width: 600px) { .alpha-title { font-size: 40px; } .beta-title { font-size: 30px; } }
+@media print { .beta-title { color: black; } }
+@keyframes rise { from { opacity: 0 } to { opacity: 1 } }
+@keyframes sink { from { opacity: 1 } to { opacity: 0.5 } }
+`);
+  for (const f of ['img/a.svg', 'img/a2.svg', 'img/bg.svg']) write(site, f, '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
+  const server = http.createServer((req, res) => {
+    const name = decodeURIComponent(req.url.split('?')[0]);
+    const file = path.join(site, name === '/' ? 'index.html' : name);
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return res.writeHead(404).end();
+    res.writeHead(200, { 'content-type': { '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml' }[path.extname(file)] });
+    res.end(fs.readFileSync(file));
+  });
+  await new Promise((r) => server.listen(0, r));
+  const rebuild = `http://localhost:${server.address().port}/`;
+  const out = path.join(tmp(), 'pack');
+  try {
+    const manifest = await buildPack({ dir: site, original: 'https://example.com/', rebuild, out, settleMs: 100, lookup: false });
+    assert.deepStrictEqual(manifest.sections.map((s) => [s.name, s.code]), [['Alpha', 'section-0.html'], ['Beta', 'section-1.html']]);
+    assert.ok(packFiles(out, manifest).some((f) => f.name === 'section-0.html'), 'the section files are sent with the share');
+    const alpha = fs.readFileSync(path.join(out, 'section-0.html'), 'utf8');
+    const beta = fs.readFileSync(path.join(out, 'section-1.html'), 'utf8');
+    const style = alpha.match(/<style>([\s\S]*)<\/style>/)[1];
+    assert.match(alpha, /^<!doctype html>\n<!-- Alpha from a rotoscoper rebuild of https:\/\/example\.com\/\. For study and reference[^]*Motion scripts, if any, are in the site's code\. -->\n<html lang="en">/);
+    assert.match(style, /#alpha \{/);
+    assert.match(style, /\.page \.wrap \.alpha-title \{/, 'a rule that reaches the section through its ancestors is kept');
+    assert.doesNotMatch(style, /#beta|beta-title/, "the other section's rules are left out");
+    assert.match(style, /\.alpha-link:hover \{ color: red; \}/, 'a hover rule is kept as written');
+    assert.match(style, /\.alpha-title::after/);
+    assert.match(style, /@media \(min-width: 600px\) \{\s*\.alpha-title \{ font-size: 40px; \}\s*\}/, 'a media block keeps only the rules that match');
+    assert.doesNotMatch(style, /@media print/, 'a media block with nothing left is dropped');
+    assert.match(style, /@keyframes rise/);
+    assert.doesNotMatch(style, /@keyframes sink/);
+    assert.match(style, /font-family: "Alpha Face"/);
+    assert.doesNotMatch(style, /Beta Face/);
+    assert.match(style, /url\("\/img\/bg\.svg"\)/, 'a url in a stylesheet in a subfolder is made a root path');
+    assert.match(style, /url\("\/fonts\/alpha\.woff2"\)/);
+    assert.doesNotMatch(style, /\.\.\//);
+    assert.match(style, /:root \{ --ink: #111; \}/);
+    assert.match(style, /body \{ margin: 0px; color: var\(--ink\); \}/);
+    assert.match(alpha, /<body class="theme">\n<main class="page"><div class="wrap"><section id="alpha"/, "its ancestors come as empty wrappers with only their id and class");
+    assert.doesNotMatch(alpha, /<script|window\.cut|data-x|<section id="beta"/);
+    assert.match(alpha, /href="\/more\.html"/);
+    assert.match(alpha, /src="\/img\/a\.svg" srcset="\/img\/a\.svg 1x, \/img\/a2\.svg 2x"/);
+    assert.match(beta, /#beta \{/);
+    assert.match(beta, /@keyframes sink/);
+    assert.doesNotMatch(beta, /#alpha|@keyframes rise|alpha-link/);
+
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+      await page.goto(rebuild);
+      await page.setContent(alpha);
+      const look = await page.evaluate(() => ({ h: document.querySelector('#alpha').offsetHeight, size: getComputedStyle(document.querySelector('.alpha-title')).fontSize, spacing: getComputedStyle(document.querySelector('.alpha-title')).letterSpacing }));
+      assert.deepStrictEqual(look, { h: 500, size: '40px', spacing: '2px' }, 'the cut-out section renders with its own styles');
+    } finally {
+      await browser.close();
+    }
+
+    const limit = LIMITS.sectionCode;
+    LIMITS.sectionCode = 100;
+    try {
+      const again = await buildPack({ dir: site, original: 'https://example.com/', rebuild, out, settleMs: 100, lookup: false });
+      assert.ok(again.sections.every((s) => !('code' in s)), 'a section over the size limit is shared without its code');
+      assert.ok(!fs.existsSync(path.join(out, 'section-0.html')));
+    } finally {
+      LIMITS.sectionCode = limit;
+    }
+  } finally {
+    server.close();
   }
 });
