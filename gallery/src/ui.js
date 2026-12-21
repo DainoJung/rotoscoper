@@ -233,6 +233,9 @@ body.locked{overflow:hidden}
 .ic .mark{position:absolute;inset:0;width:100%;height:100%;border-radius:22%;font-size:.42em;letter-spacing:0;opacity:0;transform:scale(.78);filter:blur(7px)}
 .ic .mark.pic{background:none;box-shadow:none;overflow:visible}
 .ic .mark img{border-radius:22%}
+/* a hairline over each logo keeps a dark one from sinking into a dark page, as app icons do */
+.ic .mark::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);pointer-events:none}
+@media (prefers-color-scheme:dark){.ic .mark::after{box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}}
 .ic .mark.on{opacity:1;transform:none;filter:none}
 @media (prefers-reduced-motion:reduce){.hl,.slot,.slot-in{animation:none}.slot{width:calc(var(--icon) + 2 * var(--gap))}}
 .hero .sub{font-size:clamp(17px,1.5vw,20px);line-height:1.45;color:var(--soft);max-width:620px;margin:32px auto 48px}
