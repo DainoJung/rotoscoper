@@ -1,6 +1,6 @@
 {
   "name": "rotoscoper",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Give your coding agent a link and get the site back with its layout, animation, hover and scroll motion matched by measurement. An agent skill and a CLI.",
   "license": "MIT",
   "repository": {
