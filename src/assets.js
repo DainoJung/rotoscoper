@@ -7,8 +7,11 @@
  * position, CSS variable), so the rebuild puts each one back the same way.
  *
  * Files are named by what the server says they are: a CDN can send AVIF for a
- * URL ending in .png.
+ * URL ending in .png. Each name ends in a short hash of the source URL, so two
+ * pages' hero.jpg never overwrite each other in one folder and a re-run keeps
+ * every name.
  */
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { scrollThrough } = require('./section-geometry.js');
@@ -31,6 +34,12 @@ function extFor(contentType, url) {
 function baseName(url) {
   const last = decodeURIComponent(new URL(url).pathname.split('/').pop() || 'file');
   return last.replace(/\.[a-z0-9]{2,5}$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'file';
+}
+
+const shortHash = (value) => crypto.createHash('sha256').update(value).digest('hex').slice(0, 8);
+
+function fileName(source, ext, base = baseName(source)) {
+  return `${base}-${shortHash(source)}.${ext}`;
 }
 
 function webPath(file) {
@@ -76,25 +85,22 @@ function videoList() {
   }).filter((v) => v.url && !v.url.startsWith('blob:'));
 }
 
-async function download(url, dir, taken, referer) {
+async function download(url, dir, referer) {
   if (url.startsWith('data:')) {
     const m = url.match(/^data:([^;,]+)(;base64)?,(.*)$/s);
     if (!m) throw new Error('unreadable data URL');
     const body = m[2] ? Buffer.from(m[3], 'base64') : Buffer.from(decodeURIComponent(m[3]));
-    return save(body, `inline.${extFor(m[1], 'data:x')}`, dir, taken);
+    return save(body, fileName(url, extFor(m[1], 'data:x'), 'inline'), dir);
   }
   const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 rotoscoper', Referer: referer, Accept: '*/*' } });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body = Buffer.from(await res.arrayBuffer());
-  return save(body, `${baseName(url)}.${extFor(res.headers.get('content-type'), url)}`, dir, taken);
+  return save(body, fileName(url, extFor(res.headers.get('content-type'), url)), dir);
 }
 
-function save(body, name, dir, taken) {
-  let file = name, n = 2;
-  while (taken.has(file)) file = name.replace(/(\.[a-z0-9]+)$/, `-${n++}$1`);
-  taken.add(file);
+function save(body, name, dir) {
   fs.mkdirSync(dir, { recursive: true });
-  const full = path.join(dir, file);
+  const full = path.join(dir, name);
   fs.writeFileSync(full, body);
   return { file: full, href: webPath(full), bytes: body.length };
 }
@@ -123,10 +129,9 @@ async function collectAssets(openPage, browser, url, { viewport = 'desktop', sec
   const videos = await page.evaluate(videoList);
   await page.context().close();
 
-  const taken = new Set();
   const failed = [];
   const fetchOne = async (u, kind) => {
-    try { return await download(u, path.join(dir, kind), taken, url); } catch (e) { failed.push(`${u}: ${e.message}`); return null; }
+    try { return await download(u, path.join(dir, kind), url); } catch (e) { failed.push(`${u}: ${e.message}`); return null; }
   };
 
   const images = (await pool(inventory.images, 6, async (im) => ({ ...im, ...(await fetchOne(im.url, 'images')) })))
@@ -156,4 +161,4 @@ function summary(manifest) {
   return lines.join('\n');
 }
 
-module.exports = { collectAssets, fontFaces, videoList, extFor, baseName, summary };
+module.exports = { collectAssets, fontFaces, videoList, extFor, baseName, fileName, summary };

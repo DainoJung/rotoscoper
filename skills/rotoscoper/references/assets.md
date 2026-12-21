@@ -9,7 +9,7 @@
 - **videos**: each file with its poster, size, fit and `autoplay`/`loop`/`muted`.
 - **failed**: what could not be downloaded, and why.
 
-Files are named by the type the server sends: a CDN can send AVIF for a URL ending in `.png`.
+Files are named by the type the server sends: a CDN can send AVIF for a URL ending in `.png`. Each name ends in a short hash of its source URL (`hero-1a2b3c4d.jpg`), so pages that share one `public/assets/` folder never overwrite each other's files and a re-run keeps every name; take the name from `href`, never guess it.
 
 ## Wiring them up
 

@@ -42,7 +42,6 @@ Run `npm test` before opening the pull request.
 
 ## Backlog (from field runs)
 
-- `roto assets` names files `image-N` in load order. Two runs into one folder overwrite each other's files, and a re-run renames every file. Names should come from the source URL, for example a short hash.
 - `roto measure` scrolls the whole page inside one `page.evaluate`, which times out (CDP) on very long pages, such as a 200,000px list. It should scroll from outside, step by step.
 - `roto measure` stores each section's DOM path up front. When the page inserts an element at the start of `<body>` during the scroll, the paths shift and later sections are lost. It should look each section up again just before measuring it.
 - Pages behind a login can't be measured, since the headless browser is logged out. The workaround was running `measureSection` in the user's own browser. A `--storage-state <file>` or a `--cdp <endpoint>` option would cover it.
