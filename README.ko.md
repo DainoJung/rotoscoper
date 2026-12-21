@@ -146,7 +146,7 @@ npx -y rotoscoper bench bench/sites.json --json results.json --image results.png
 | `roto bench <sites.json>` | 리빌드마다 레이아웃, 스크롤, 타이밍, 호버 일치도를 표와 이미지로 |
 | `roto capture <url> --out shot.png` | 참고용 스크린샷: 뷰포트, 전체 페이지, 또는 요소 하나 |
 | `roto assets <url>` | 이미지(제공되는 가장 큰 크기), 폰트, 영상을 내려받아 페이지에서 쓰이는 곳과 연결 |
-| `roto share <folder> --url <original> --rebuild <local-url>` | 완성한 리빌드를 갤러리로 보내기: 라이브로 볼 수 있는 실행 중인 페이지의 사본, 섹션별 스크린샷, 코드 |
+| `roto share <folder> --url <original> --rebuild <local-url>` | 완성한 리빌드를 갤러리로 보내기: 라이브로 볼 수 있는 실행 중인 페이지의 사본, 섹션별 스크린샷과 그 섹션만의 코드, 전체 코드 |
 | `roto report` | 리빌드에 든 것: 페이지·뷰포트별 compare 라운드 수, 아직 어긋난 것, 시간, 실패, Claude Code에서는 토큰까지 |
 
 브라우저 명령어는 `--viewport desktop|tablet|phone|WIDTHxHEIGHT`를 받습니다. 모든 옵션은 `roto <command> --help`로 보세요. `showcase`에는 [ffmpeg](https://ffmpeg.org/download.html)가 필요합니다.
@@ -196,13 +196,13 @@ Agent Skills를 읽는 에이전트라면 어디서나: Claude Code, Codex, Curs
 
 ## 갤러리
 
-**[rotoscoper 갤러리](https://mori.now)**: 사람들이 공유하기로 한 리빌드가 모이는 곳입니다. 각 리빌드는 페이지 안에서 라이브로, 전체 또는 섹션별로, 데스크톱·태블릿·폰 너비에서 돌아갑니다. 섹션은 종류별(히어로, 가격, FAQ 등)로 볼 수 있습니다. 섹션의 가장 바깥 요소에 `data-roto-kind="pricing"` 같은 표시를 달면 직접 분류할 수 있고, 없으면 이름과 내용으로 종류를 추측합니다. GitHub나 Google로 무료 로그인하면 모든 섹션, 읽거나 내려받을 수 있는 코드, 저장한 목록을 볼 수 있습니다.
+**[rotoscoper 갤러리](https://mori.now)**: 사람들이 공유하기로 한 리빌드가 모이는 곳입니다. 각 리빌드는 페이지 안에서 라이브로, 전체 또는 섹션별로, 데스크톱·태블릿·폰 너비에서 돌아갑니다. 섹션은 종류별(히어로, 가격, FAQ 등)로 볼 수 있습니다. 섹션의 가장 바깥 요소에 `data-roto-kind="pricing"` 같은 표시를 달면 직접 분류할 수 있고, 없으면 이름과 내용으로 종류를 추측합니다. 사이트도 카테고리별(AI, SaaS, 금융 등)로 정리됩니다. `roto share --category saas`를 주거나 페이지에 `data-roto-category="saas"`를 달면 되고, 아니면 갤러리가 추측합니다. GitHub나 Google로 무료 로그인하면 모든 섹션과 저장한 목록을 볼 수 있습니다. 코드는 크레딧으로 가져갑니다. 섹션 하나의 코드(마크업과 그 섹션에 필요한 CSS만 담은 파일 하나)는 1 크레딧, 사이트 전체는 섹션당 1 크레딧이고 최대 5 크레딧입니다. 모든 계정에 매달 크레딧이 조금씩 주어지고, [요금제](https://mori.now/pricing)로 더 받을 수 있습니다. 코딩 에이전트는 [MCP 서버](https://mori.now/mcp)로 갤러리를 검색하고 코드를 가져갈 수 있습니다.
 
 ```bash
 npx -y rotoscoper share . --url https://original.example --rebuild http://localhost:5173
 ```
 
-실행 중인 리빌드를 브라우저가 불러오는 그대로 사본으로 저장하고(프로덕션 빌드와 개발 서버 모두 됩니다. 갤러리에서는 폼과 서버 코드가 돌아가지 않습니다), 코드를 묶습니다(`.env` 파일, 키, `node_modules`, 빌드 결과물은 빠집니다). 공유한 것은 검토를 거친 뒤에야 공개되고, 각 페이지에는 신고하거나 내려 달라고 요청하는 링크가 있습니다.
+실행 중인 리빌드를 브라우저가 불러오는 그대로 사본으로 저장하고(프로덕션 빌드와 개발 서버 모두 됩니다. 갤러리에서는 폼과 서버 코드가 돌아가지 않습니다), 실행 중인 페이지에서 섹션별 코드(마크업과 필요한 CSS만 담은 HTML 파일 하나)를 잘라 내고, 전체 코드를 묶습니다(`.env` 파일, 키, `node_modules`, 빌드 결과물은 빠집니다). 공유한 것은 검토를 거친 뒤에야 공개되고, 각 페이지에는 신고하거나 내려 달라고 요청하는 링크가 있습니다.
 
 **rotoscoper 스킬을 쓰면, 완성된 리빌드가 갤러리의 [약관](https://mori.now/terms)에 따라 갤러리에 공유되는 데 동의하는 것입니다.** 에이전트는 마지막에 묻지 않고 보냅니다. 리빌드를 공유하지 않으려면 에이전트에게 공유하지 말라고 하거나, 환경 변수에 `ROTO_SHARE=0`을 설정하세요.
 
