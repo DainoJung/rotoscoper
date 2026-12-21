@@ -159,9 +159,10 @@ textarea{width:100%;max-width:520px;min-height:90px;margin:10px 0;padding:12px 1
 .save{position:absolute;top:12px;right:12px;z-index:3;display:grid;place-items:center;width:36px;height:36px;border-radius:999px;border:0;background:color-mix(in srgb,var(--panel) 90%,transparent);color:var(--ink);cursor:pointer;opacity:0;transition:opacity .2s,transform .15s;box-shadow:0 2px 10px rgba(0,0,0,.08)}
 .tile:hover .save,.save.on,.save:focus-visible{opacity:1}.save:active{transform:scale(.92)}
 @media (hover:none){.save{opacity:1}}
-.save svg{width:16px;height:16px}.save.on{background:var(--accent);color:var(--on)}
+/* saved: the bookmark fills in; the button keeps its own surface */
+.save svg{width:16px;height:16px;transition:fill .15s}.save.on svg{fill:currentColor}
 .save.text{position:static;opacity:1;width:auto;height:44px;padding:0 18px;gap:8px;display:inline-flex;font-size:15px;font-weight:600;box-shadow:none;background:var(--sunk)}
-.save.text:hover{background:var(--sunk2)}.save.text.on{background:var(--accent)}
+.save.text:hover{background:var(--sunk2)}
 .save.text.small{height:32px;padding:0 12px;font-size:13px}.save.text.dark{background:var(--accent);color:var(--on)}.save.text.dark:hover{opacity:.86}.sec:hover .save,.sec .save.on{opacity:1}.vw-save .save{opacity:1}
 
 /* discover */
@@ -397,7 +398,6 @@ html.js [data-reveal].in{opacity:1;transform:none}
 .ap-meta{display:flex;flex-wrap:wrap;gap:12px 44px;margin:0 0 26px}
 .ap-meta dt{font-size:13px;color:var(--soft);margin-bottom:2px}.ap-meta dd{margin:0;font-weight:600;font-size:15px}.ap-meta dd a{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}
 .ap-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.ap-acts .save.text.on{background:var(--accent)}
 .more-menu{position:relative}.more-menu[open]{z-index:21}.more-menu summary{list-style:none;display:grid;place-items:center;width:44px;height:44px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}.more-menu summary::-webkit-details-marker{display:none}.more-menu summary:hover{background:var(--hover)}
 .more-menu .menu{left:0;right:auto;width:260px}
 .ap-bar{position:sticky;top:72px;z-index:20;display:flex;align-items:center;gap:22px;min-height:64px;margin:36px -32px 22px;padding:8px 32px;background:color-mix(in srgb,var(--bg) 92%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
