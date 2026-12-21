@@ -225,14 +225,21 @@ export function homePage({ member = null, latest = [], kinds = [], categories = 
   const firstSet = sets[0] ? fill(sets[0].shots, 8) : [];
   const kindShot = (kind) => (kinds.find((k) => k.kind === kind) || {}).src;
   const mosaic = distinct(['hero', 'pricing', 'features', 'footer', 'faq', 'logos', 'stats', 'process', 'work'].map((k) => ({ src: kindShot(k) }))).slice(0, 4);
-  const first = latest[0];
+  const first = latest.find((s) => s.manifest.phone) || latest[0];
+  // A section shot fills the Saved tile's 1.6:1 cards without zooming only when it is at least that tall: a strip of logos is not.
+  const fits = (x) => {
+    const s = latest.find((y) => y.id === x.id), sec = s && s.manifest.sections[x.i];
+    return sec && sec.h / (parseInt(s.manifest.viewport, 10) || 1440) >= 0.6;
+  };
+  const tall = distinct(pics.filter(fits));
+  const savedPics = [...tall.filter((x, k) => tall.findIndex((y) => y.id === x.id) === k), ...tall, ...pics.slice(3, 9)];
   const tiles = [
     ['/discover', 'Sites', `<div class="vis fan">${latest.slice(0, 3).reverse().map((s) => `<img src="${shot(s)}" alt="" loading="lazy">`).join('')}</div>`],
     ['/discover?view=sections', 'Sections', `<div class="vis"><div class="mosaic">${mosaic.map((x) => `<img src="${x.src}" alt="" loading="lazy">`).join('')}</div></div>`],
     ['/discover', 'Categories', `<div class="vis"><div class="cloud">${categories.filter((c) => c.cat !== 'other').sort((a, b) => b.n - a.n).slice(0, 12).map((c) => `<span class="${c.n ? '' : 'dim'}">${esc(c.name)}${c.n ? `<i>${c.n}</i>` : ''}</span>`).join('')}</div></div>`],
-    [first ? `/s/${first.id}#live` : '/discover', 'Live, at three widths', first ? `<div class="vis devs"><img class="desk" src="${shot(first)}" alt="" loading="lazy"><img class="ph" src="${shot(first)}" alt="" loading="lazy"></div>` : '<div class="vis"></div>'],
+    [first ? `/s/${first.id}#live` : '/discover', 'Live, at three widths', first ? `<div class="vis devs"><img class="desk" src="${shot(first)}" alt="" loading="lazy">${first.manifest.phone ? `<img class="ph" src="/f/${first.id}/${first.manifest.phone}" alt="" loading="lazy">` : ''}</div>` : '<div class="vis"></div>'],
     [first ? `/s/${first.id}#code` : '/discover', 'The code', '<div class="vis"><div class="pane codev"><ul><li>index.html</li><li class="on">src/hero.js</li><li>src/motion.js</li><li>styles/site.css</li><li>assets/</li><li>ROTOSCOPER-NOTICE.md</li></ul><div>' + '<i style="width:62%"></i><i style="width:80%"></i><i style="width:45%"></i><i style="width:70%"></i><i style="width:58%"></i><i style="width:84%"></i><i style="width:38%"></i><i style="width:66%"></i><i style="width:74%"></i><i style="width:50%"></i>' + '</div></div></div>'],
-    ['/saved', 'Saved', `<div class="vis saves">${distinct(pics.slice(3, 9)).slice(0, 3).map((x) => `<div class="pane"><img src="${x.src}" alt="" loading="lazy"><b>${I.save}</b></div>`).join('')}</div>`],
+    ['/saved', 'Saved', `<div class="vis saves">${distinct(savedPics).slice(0, 3).map((x) => `<div class="pane"><img src="${x.src}" alt="" loading="lazy"><b>${I.save}</b></div>`).join('')}</div>`],
   ];
   return layout({
     title: 'mori · every scroll, every hover, rebuilt',

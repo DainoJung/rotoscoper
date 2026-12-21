@@ -88,6 +88,7 @@ export function cleanManifest(m) {
       ...(typeof m.name === 'string' && text(m.name, 'name', 60) ? { name: text(m.name, 'name', 60) } : {}),
       ...(typeof m.tagline === 'string' && text(m.tagline, 'tagline', 120) ? { tagline: text(m.tagline, 'tagline', 120) } : {}),
       ...(m.logo === 'logo.png' ? { logo: 'logo.png' } : {}),
+      ...(m.phone === 'phone.jpg' ? { phone: 'phone.jpg' } : {}),
       viewport: m.viewport,
       cli: m.cli === null || m.cli === undefined ? null : text(m.cli, 'cli', 20),
       code: { file: 'code.tar.gz', files: int(code.files, 'code.files', 1), bytes: int(code.bytes, 'code.bytes') },
@@ -108,6 +109,7 @@ export function expectedFiles(manifest, site) {
     ...manifest.sections.map((s) => ({ name: s.shot, max: LIMITS.bytes.jpg })),
     ...manifest.sections.filter((s) => s.code).map((s) => ({ name: s.code, max: LIMITS.bytes.section })),
     ...(manifest.logo ? [{ name: manifest.logo, max: LIMITS.bytes.logo }] : []),
+    ...(manifest.phone ? [{ name: manifest.phone, max: LIMITS.bytes.jpg }] : []),
     ...site.map((f) => ({ name: `site/${f.key}`, max: LIMITS.bytes.site, size: f.size })),
   ];
 }

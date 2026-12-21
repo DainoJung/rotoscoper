@@ -290,7 +290,7 @@ body.locked{overflow:hidden}
 .cloud{position:absolute;left:8%;right:8%;top:24px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
 .cloud span{display:inline-flex;gap:6px;height:34px;align-items:center;padding:0 14px;border-radius:999px;background:var(--panel);font-size:14px;font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.06)}
 .cloud span i{font-style:normal;color:var(--faint);font-weight:500}.cloud span.dim{color:var(--faint)}
-.devs .desk{left:9%;width:66%;aspect-ratio:1.5/1;top:30px}.devs .ph{right:9%;width:24%;aspect-ratio:9/19;top:62px;border:5px solid var(--ink);border-radius:18px;object-position:left top}
+.devs .desk{left:9%;width:66%;aspect-ratio:1.5/1;top:30px}.devs .ph{right:9%;width:24%;aspect-ratio:390/844;top:62px;border:5px solid var(--ink);border-radius:18px;object-position:top}
 .codev{left:10%;right:10%;top:22px;bottom:-20px;display:flex!important;overflow:hidden;text-align:left;font:11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
 .codev ul{list-style:none;margin:0;padding:12px 10px;width:36%;border-right:1px solid var(--line);color:var(--soft)}.codev li{padding:2px 6px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.codev li.on{background:var(--accent);color:var(--on)}
 .codev div{flex:1;padding:14px;background:#0e0e0e}.codev i{display:block;height:7px;border-radius:4px;margin:0 0 9px;background:#3a3a38}.codev i:nth-child(3n){background:#5b7f6a}.codev i:nth-child(4n){background:#8a6d4e}
