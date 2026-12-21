@@ -71,6 +71,7 @@ test('a pack holds the running page as the browser got it, and is sent with its 
   fs.rmSync(out, { recursive: true });
   await assert.rejects(buildPack({ dir, original: 'ftp://example.com', rebuild: 'http://localhost:1/', out }), /http\(s\)/);
   await assert.rejects(buildPack({ dir, original: 'https://example.com', rebuild: 'file:///x.html', out }), /--rebuild/);
+  await assert.rejects(buildPack({ dir, original: 'https://example.com', rebuild: 'http://localhost:1/', out, category: 'bakeries' }), /--category "bakeries" is not a category/);
 
   const server = http.createServer((req, res) => {
     const name = decodeURIComponent(req.url.split('?')[0]);
@@ -82,7 +83,7 @@ test('a pack holds the running page as the browser got it, and is sent with its 
     const file = path.join(__dirname, 'fixtures', name === '/' ? 'page.html' : name);
     if (!fs.existsSync(file)) return res.writeHead(404).end();
     let body = fs.readFileSync(file);
-    if (name === '/') body = Buffer.from(body.toString().replace('<title>', '<link rel="stylesheet" href="/style.css"><script type="module">import "/style.css";</script><title>') + '<div id="bar" style="position:fixed;top:0;left:0;right:0;height:60px;background:#f00;z-index:9"></div>');
+    if (name === '/') body = Buffer.from(body.toString().replace('<title>', '<link rel="stylesheet" href="/style.css"><script type="module">import "/style.css";</script><meta property="og:site_name" content="Fixture Co"><link rel="icon" href="/photo.svg"><title>') + '<div id="bar" style="position:fixed;top:0;left:0;right:0;height:60px;background:#f00;z-index:9"></div>');
     res.writeHead(200, { 'content-type': { '.html': 'text/html', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }[path.extname(file) || '.html'] || 'text/html' });
     res.end(body);
   });
@@ -91,8 +92,12 @@ test('a pack holds the running page as the browser got it, and is sent with its 
     write(out, 'section-0.jpg');
     write(out, 'site/abc');
     const rebuild = `http://localhost:${server.address().port}/?smooth`;
-    const manifest = await buildPack({ dir, original: 'https://www.example.com/', rebuild, out, settleMs: 200, version: '9.9.9' });
+    const manifest = await buildPack({ dir, original: 'https://www.example.com/', rebuild, out, settleMs: 200, version: '9.9.9', category: 'SaaS', lookup: false });
     assert.strictEqual(manifest.format, 2);
+    assert.strictEqual(manifest.name, 'Fixture Co', "the site's own name is kept");
+    assert.strictEqual(manifest.logo, 'logo.png');
+    assert.deepStrictEqual([...fs.readFileSync(path.join(out, 'logo.png')).subarray(1, 4)], [...Buffer.from('PNG')], 'its icon is drawn to a PNG');
+    assert.strictEqual(manifest.category, 'saas');
     assert.strictEqual(manifest.code.files, 2);
     assert.strictEqual(manifest.terms, 'https://mori.now/terms');
     const packed = spawnSync('tar', ['-xzOf', path.join(out, 'code.tar.gz'), 'ROTOSCOPER-NOTICE.md'], { encoding: 'utf8' }).stdout;

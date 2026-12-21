@@ -9,6 +9,8 @@ const GALLERY = 'https://mori.now';
 const TERMS = `${GALLERY}/terms`;
 const NOTICE_FILE = 'ROTOSCOPER-NOTICE.md';
 const os = require('os');
+// What the original site is, as the gallery files it. Keep in step with the gallery's CATEGORIES.
+const CATEGORIES = ['ai', 'saas', 'devtools', 'finance', 'crypto', 'commerce', 'agency', 'portfolio', 'health', 'education', 'media', 'travel', 'food', 'realestate', 'nonprofit', 'events', 'other'];
 const zlib = require('zlib');
 
 const noticeText = (original) => `# A rebuild, for study and reference
@@ -22,7 +24,7 @@ Terms: ${TERMS}
 const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.nuxt', '.output', '.svelte-kit', '.vercel', '.netlify', '.turbo', '.cache', '.parcel-cache', 'dist', 'build', 'out', 'coverage', '.roto-share', '.claude', '.idea', '.vscode']);
 const SECRET = [/^\.env(\..*)?$/, /\.(pem|key|p12|pfx|keystore|jks)$/i, /^id_(rsa|ed25519|ecdsa|dsa)/, /^\.npmrc$/, /^\.netrc$/, /^\.pypirc$/, /credentials.*\.json$/i, /secrets?\.(json|ya?ml|toml)$/i, /service-account.*\.json$/i, /^\.dev\.vars$/, /\.sqlite3?$/, /\.db$/, /^\.DS_Store$/];
 const KEEP = [/^\.env\.example$/, /^\.env\.sample$/];
-const LIMITS = { code: 60 * 2 ** 20, sections: 30, source: 300 * 1024, sources: 8 * 2 ** 20, siteFiles: 3000, siteFile: 25 * 2 ** 20 };
+const LIMITS = { code: 60 * 2 ** 20, sections: 30, source: 300 * 1024, sources: 8 * 2 ** 20, siteFiles: 3000, siteFile: 25 * 2 ** 20, logo: 256 * 1024 };
 
 const isSecret = (name) => !KEEP.some((r) => r.test(name)) && SECRET.some((r) => r.test(name));
 const skipped = (rel) => rel.split('/').some((part, i, all) => (i < all.length - 1 ? SKIP_DIRS.has(part) : isSecret(part)));
@@ -240,7 +242,104 @@ async function snapshot(context, page, rebuild, out) {
   return { entry, files };
 }
 
-const PACKED = /^(manifest\.json|code\.tar\.gz(\.list|\.tar)?|code\.json|section-\d+\.jpg|site)$/;
+
+// The site's own name and icon, read from the original's <head> (the rebuild's when the original can't be reached),
+// so the gallery can show "Kaviyan" with its mark instead of a bare domain. The icon is drawn once to a 128px PNG.
+const READ_HEAD = () => {
+  const meta = (sel) => ((document.querySelector(sel) || {}).content || '').trim();
+  const icons = [...document.querySelectorAll('link[rel~="icon"], link[rel~="apple-touch-icon"], link[rel~="apple-touch-icon-precomposed"]')]
+    .map((l) => ({ href: l.href, apple: /apple/.test(l.rel), sizes: (l.getAttribute('sizes') || '').toLowerCase(), type: l.type || '' }));
+  return {
+    name: meta('meta[property="og:site_name"]') || meta('meta[name="application-name"]') || meta('meta[name="apple-mobile-web-app-title"]'),
+    title: document.title || '',
+    description: meta('meta[property="og:description"]') || meta('meta[name="description"]'),
+    icons,
+    fallback: new URL('/favicon.ico', location.href).href,
+  };
+};
+
+const iconScore = (i) => {
+  if (/svg/.test(i.type) || /\.svg(\?|$)/.test(i.href) || i.sizes === 'any') return 512;
+  const sides = (i.sizes.match(/\d+/g) || []).map(Number);
+  return sides.length ? Math.max(...sides) : i.apple ? 180 : 32;
+};
+
+// A site's name and its one-line pitch, from its own <title>, og:site_name and description: "Mobbin — UI & UX design inspiration for mobile & web apps".
+function namesOf({ name: given = '', title = '', description = '' }, domain) {
+  const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+  const flat = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const host = flat(domain);
+  const parts = clean(title).split(/\s+[|\-–—·•]\s+|:\s+/).map(clean).filter(Boolean);
+  let name = clean(given).length <= 40 ? clean(given) : '';
+  const isName = (p) => (name && flat(p) === flat(name)) || (p.split(' ').length <= 3 && flat(p).length >= 3 && host.includes(flat(p)));
+  if (!name) name = parts.find(isName) || (parts.length > 1 && parts[0].length <= 30 ? parts[0] : '');
+  const rest = parts.length > 1 || (parts.length === 1 && isName(parts[0])) ? parts.filter((p) => !isName(p) && flat(p) !== flat(name)) : [];
+  let tagline = rest.sort((a, b) => b.length - a.length)[0] || '';
+  if (!tagline) {
+    const first = clean(description).split(/(?<=[.!?])\s/)[0] || '';
+    if (first.length <= 90) tagline = first.replace(/[.!]$/, '');
+  }
+  return { name: name.slice(0, 60) || null, tagline: tagline.length <= 100 ? tagline || null : null };
+}
+
+async function drawIcon(context, candidates) {
+  const page = await context.newPage();
+  try {
+    for (const href of candidates) {
+      if (!/^https?:/.test(href)) continue;
+      await page.setContent('<html><body style="margin:0;background:transparent"><img id="i" style="display:block;width:128px;height:128px;object-fit:contain"></body></html>');
+      const ok = await page.evaluate(async (src) => {
+        const img = document.getElementById('i');
+        img.src = src;
+        try {
+          await Promise.race([img.decode(), new Promise((_, no) => setTimeout(no, 8000))]);
+        } catch {
+          return false;
+        }
+        return img.naturalWidth >= 16;
+      }, href);
+      if (ok) return await page.locator('#i').screenshot({ omitBackground: true, type: 'png' });
+    }
+    return null;
+  } finally {
+    await page.close();
+  }
+}
+
+async function brandOf(context, original, own, out) {
+  const domain = new URL(original || 'http://x/').hostname.replace(/^www\./, '');
+  let theirs = null;
+  if (original) {
+    const page = await context.newPage();
+    try {
+      await page.goto(original, { waitUntil: 'domcontentloaded', timeout: 20000 });
+      theirs = await page.evaluate(READ_HEAD);
+    } catch {
+      theirs = null;
+    } finally {
+      await page.close();
+    }
+  }
+  const heads = [theirs, own].filter(Boolean);
+  // The rebuild's own title is often the agent's ("... rebuild for study"), so it only names the site, never pitches it.
+  const told = heads.map((h) => namesOf(h === own && /rebuild|clone|copy|test/i.test(h.title) ? { ...h, title: '' } : h, domain));
+  const name = told.map((t) => t.name).find(Boolean) || null;
+  const tagline = told.map((t) => t.tagline).find(Boolean) || null;
+  const candidates = heads.flatMap((h) => [...h.icons].sort((a, b) => iconScore(b) - iconScore(a)).map((i) => i.href).concat(h.fallback));
+  let logo = null;
+  try {
+    const png = await drawIcon(context, [...new Set(candidates)]);
+    if (png && png.length <= LIMITS.logo) {
+      fs.writeFileSync(path.join(out, 'logo.png'), png);
+      logo = 'logo.png';
+    }
+  } catch {
+    logo = null;
+  }
+  return { name, tagline, logo };
+}
+
+const PACKED = /^(manifest\.json|code\.tar\.gz(\.list|\.tar)?|code\.json|section-\d+\.jpg|logo\.png|site)$/;
 
 function clearOut(out) {
   if (fs.existsSync(out)) {
@@ -250,8 +349,16 @@ function clearOut(out) {
   fs.mkdirSync(out, { recursive: true });
 }
 
-async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', sectionSelector = null, settleMs = 1000, version = null }) {
+function cleanCategory(value, from) {
+  if (value === null || value === undefined || value === '') return null;
+  const v = String(value).trim().toLowerCase();
+  if (!CATEGORIES.includes(v)) throw new Error(`${from} "${value}" is not a category: use one of ${CATEGORIES.join(', ')}`);
+  return v;
+}
+
+async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', sectionSelector = null, settleMs = 1000, version = null, category = null, lookup = true }) {
   const parsed = new URL(original);
+  let chosen = cleanCategory(category, '--category');
   if (!/^https?:$/.test(parsed.protocol)) throw new Error(`--url takes the original's http(s) address, not "${original}"`);
   if (!/^https?:$/.test(new URL(rebuild).protocol)) throw new Error(`--rebuild takes the address the rebuild runs at, such as http://localhost:5173, not "${rebuild}"`);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`${dir} is not a folder`);
@@ -263,12 +370,21 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
   const index = sourceIndex(dir, listed);
   fs.writeFileSync(path.join(out, 'code.json'), JSON.stringify({ files: [{ path: NOTICE_FILE, size: Buffer.byteLength(notice), text: notice }, ...index.files] }));
   const browser = await launch();
-  let sections, title, site;
+  let sections, title, site, brand;
   try {
     const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile, hasTouch: vp.mobile });
     const page = await context.newPage();
     site = await snapshot(context, page, rebuild, out);
     title = (await page.title()).slice(0, 120);
+    const own = await page.evaluate(READ_HEAD);
+    const marked = await page.evaluate(() => (document.querySelector('[data-roto-category]') || { getAttribute: () => null }).getAttribute('data-roto-category'));
+    if (!chosen && marked) {
+      try {
+        chosen = cleanCategory(marked, 'data-roto-category');
+      } catch (e) {
+        process.stderr.write(`${e.message}; the gallery will guess it.\n`);
+      }
+    }
     await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
     sections = await sectionsOf(page, sectionSelector);
     if (!sections.length) {
@@ -276,6 +392,7 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
       sections = [{ name: 'page', y: 0, h }];
     }
     await shootSections(page, sections, vp, out, settleMs);
+    brand = await brandOf(context, lookup ? parsed.href : null, own, out);
     await context.close();
   } finally {
     await browser.close();
@@ -284,9 +401,13 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
     format: 2,
     original: parsed.href,
     title,
+    ...(brand.name ? { name: brand.name } : {}),
+    ...(brand.tagline ? { tagline: brand.tagline } : {}),
+    ...(brand.logo ? { logo: brand.logo } : {}),
     viewport: `${vp.width}x${vp.height}`,
     cli: version,
     code: { file: 'code.tar.gz', files: code.files, bytes: code.bytes },
+    ...(chosen ? { category: chosen } : {}),
     terms: TERMS,
     source: 'code.json',
     sections: sections.map((s, i) => ({ name: s.name, y: s.y, h: s.h, shot: `section-${i}.jpg`, ...(s.kind ? { kind: s.kind } : {}), ...(s.guess ? { guess: s.guess } : {}) })),
@@ -297,11 +418,11 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
 }
 
 function packFiles(out, manifest) {
-  const named = ['code.tar.gz', manifest.source, ...manifest.sections.map((s) => s.shot)].map((name) => ({ name, size: fs.statSync(path.join(out, name)).size }));
+  const named = ['code.tar.gz', manifest.source, ...manifest.sections.map((s) => s.shot), ...(manifest.logo ? [manifest.logo] : [])].map((name) => ({ name, size: fs.statSync(path.join(out, name)).size }));
   return [...named, ...manifest.site.files.map((f) => ({ name: `site/${f.key}`, size: f.size }))];
 }
 
-const TYPES = { '.jpg': 'image/jpeg', '.json': 'application/json', '.gz': 'application/gzip' };
+const TYPES = { '.jpg': 'image/jpeg', '.png': 'image/png', '.json': 'application/json', '.gz': 'application/gzip' };
 
 async function upload(out, { endpoint = process.env.ROTO_GALLERY_URL || GALLERY, fetchImpl = fetch, parallel = 6, tries = 4, waitMs = 1000 } = {}) {
   const manifest = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'));
@@ -346,11 +467,11 @@ function describe(out, manifest) {
   return [
     `Pack in ${out} (${mb(total)}):`,
     `  the page as it runs (${manifest.site.files.length} files), so the gallery can show it live`,
-    `  ${manifest.sections.length} sections, each with a screenshot`,
+    `  ${manifest.sections.length} sections, each with a screenshot${manifest.category ? `, filed under ${manifest.category}` : ''}`,
     `  the code: ${manifest.code.files} files, ${mb(manifest.code.bytes)} (.env files, keys and node_modules are left out)`,
-    `  the original's address: ${manifest.original}`,
+    `  the original's address: ${manifest.original}${manifest.name ? `, shown as ${manifest.name}` : ''}${manifest.logo ? ' with its icon' : ''}`,
     `It goes public only after review, and a site's owner can have it taken down. Terms: ${TERMS}`,
   ].join('\n');
 }
 
-module.exports = { buildPack, upload, describe, sectionsOf, codeFiles, packCode, packFiles, sourceIndex, isSecret, keyOf, GALLERY, TERMS, NOTICE_FILE, LIMITS };
+module.exports = { namesOf, CATEGORIES, buildPack, upload, describe, sectionsOf, codeFiles, packCode, packFiles, sourceIndex, isSecret, keyOf, GALLERY, TERMS, NOTICE_FILE, LIMITS };
