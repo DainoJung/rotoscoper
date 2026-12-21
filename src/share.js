@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { launch, parseViewport } = require('./browser.js');
-const { findSections, scrollThrough } = require('./section-geometry.js');
+const { findSections, scrollPage } = require('./section-geometry.js');
 
 const GALLERY = 'https://mori.now';
 const TERMS = `${GALLERY}/terms`;
@@ -93,7 +93,7 @@ function sourceIndex(dir, files) {
 const MARKED = '[data-roto-kind]:not([data-roto-kind] [data-roto-kind])';
 
 async function sectionsOf(page, sectionSelector) {
-  await page.evaluate(scrollThrough, {});
+  await scrollPage(page);
   const marked = !sectionSelector && (await page.evaluate((sel) => document.querySelectorAll(sel).length, MARKED)) > 0;
   const { paths } = await page.evaluate(findSections, { sectionSelector, minWidthRatio: 0.5 });
   const own = marked ? (await page.evaluate(findSections, { sectionSelector: MARKED, minWidthRatio: 0 })).paths : [];
@@ -447,7 +447,7 @@ async function snapshot(context, page, rebuild, out) {
   });
   await page.goto(rebuild, { waitUntil: 'load', timeout: 60000 });
   await page.waitForTimeout(1500);
-  await page.evaluate(scrollThrough, {});
+  await scrollPage(page);
   await page.waitForTimeout(1000);
   if ([...seen.keys()].some((p) => p.split('?')[0] === '/@vite/client') && !seen.has('/@vite/env')) {
     seen.set('/@vite/env', { path: '/@vite/env', style: false, status: 200, type: 'text/javascript', headers: {}, body: Promise.resolve(null) });

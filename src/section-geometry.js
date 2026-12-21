@@ -13,6 +13,12 @@
  * are looked through) and are told apart by layout size, not on-screen size,
  * so an entrance effect that shrinks a section does not hide it.
  *
+ * The page is scrolled from outside (`scrollPage`), one step per call, so a
+ * very long page never holds one `page.evaluate` open long enough to time out.
+ * Each section is held as a live element from the moment it is found, so an
+ * element the page inserts above it while scrolling cannot move it to another
+ * section's place; only a section the page replaced is looked up again by path.
+ *
  * The in-page parts (`findSections`, `measureSection`, `scrollThrough`) are
  * self-contained and can be passed to any Playwright-compatible `page.evaluate`.
  */
@@ -45,8 +51,12 @@ function findSections(opts = {}) {
   return { paths: sections.map(pathOf), header: `viewport ${W}x${innerHeight}, page height ${document.documentElement.scrollHeight}` };
 }
 
-function measureSection({ path, maxBlocks = 45 }) {
-  const s = path.reduce((e, i) => (e ? e.children[i] : null), document.body);
+// Takes `{ path, maxBlocks }` from `page.evaluate`, or the section itself and
+// `{ maxBlocks }` from an element handle's `evaluate`.
+function measureSection(a, b) {
+  const own = a instanceof Element;
+  const { path = [], maxBlocks = 45 } = (own ? b : a) || {};
+  const s = own ? a : path.reduce((e, i) => (e ? e.children[i] : null), document.body);
   if (!s) return '';
   const W = innerWidth;
   const isBlock = (e, st) =>
@@ -86,20 +96,51 @@ async function scrollThrough(opts = {}) {
   scrollTo(0, 0);
 }
 
-async function measure(page, { sectionSelector = null, settleMs = 1000, maxBlocks = 45, minWidthRatio = 0.5 } = {}) {
-  await page.evaluate(scrollThrough, {});
-  const { paths, header } = await page.evaluate(findSections, { sectionSelector, minWidthRatio });
-  const out = [header];
-  for (const path of paths) {
-    await page.evaluate((p) => {
-      const s = p.reduce((e, i) => (e ? e.children[i] : null), document.body);
-      if (s) scrollTo(0, s.getBoundingClientRect().top + scrollY);
-    }, path);
-    await page.waitForTimeout(settleMs);
-    out.push(await page.evaluate(measureSection, { path, maxBlocks }));
+// Scrolls the page top to bottom from outside, one short call a step, then back to the top.
+// It goes all the way to the bottom and waits there, and the bottom is read again at each step,
+// so content that mounts on the way or at the end is passed too, up to `maxSteps` (an endless feed stops there).
+async function scrollPage(page, { step = 600, waitMs = 250, maxSteps = 2000 } = {}) {
+  for (let y = 0, waited = -1, n = 0; n < maxSteps; n++) {
+    const bottom = await page.evaluate((yy) => {
+      scrollTo(0, yy);
+      return Math.max(0, document.documentElement.scrollHeight - innerHeight);
+    }, y);
+    if (y >= bottom && waited === y) break;
+    await page.waitForTimeout(waitMs);
+    waited = y;
+    y = Math.min(y + step, bottom);
   }
+  await page.evaluate(() => scrollTo(0, 0));
+}
+
+async function measure(page, { sectionSelector = null, settleMs = 1000, maxBlocks = 45, minWidthRatio = 0.5 } = {}) {
+  await scrollPage(page);
+  const { paths, header } = await page.evaluate(findSections, { sectionSelector, minWidthRatio });
+  // Held before any further scrolling, while the paths still point at the sections found.
+  const held = await page.evaluateHandle((list) => list.map((p) => p.reduce((e, i) => (e ? e.children[i] : null), document.body)), paths);
+  const out = [header];
+  for (const [i, path] of paths.entries()) {
+    let el = await held.evaluateHandle((list, n) => list[n], i);
+    if (!(await el.evaluate((s) => Boolean(s && s.isConnected)))) {
+      await el.dispose();
+      el = await page.evaluateHandle((p) => p.reduce((e, n) => (e ? e.children[n] : null), document.body), path);
+    }
+    const found = await el.evaluate((s) => {
+      if (!s) return false;
+      scrollTo(0, s.getBoundingClientRect().top + scrollY);
+      return true;
+    });
+    if (!found) {
+      await el.dispose();
+      continue;
+    }
+    await page.waitForTimeout(settleMs);
+    out.push(await el.evaluate(measureSection, { maxBlocks }));
+    await el.dispose();
+  }
+  await held.dispose();
   await page.evaluate(() => scrollTo(0, 0));
   return out.join('\n');
 }
 
-module.exports = { findSections, measureSection, scrollThrough, measure };
+module.exports = { findSections, measureSection, scrollThrough, scrollPage, measure };

@@ -14,7 +14,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { scrollThrough } = require('./section-geometry.js');
+const { scrollPage } = require('./section-geometry.js');
 const { imageInventory } = require('./image-inventory.js');
 
 const TYPES = {
@@ -123,7 +123,7 @@ async function collectAssets(openPage, browser, url, { viewport = 'desktop', sec
     viewport, waitMs: 1500,
     beforeGoto: (p) => p.on('request', (r) => { if (requested[r.resourceType()]) requested[r.resourceType()].add(r.url()); }),
   });
-  await page.evaluate(scrollThrough, {});
+  await scrollPage(page);
   const inventory = await page.evaluate(imageInventory, { sectionSelector });
   const faces = await page.evaluate(fontFaces);
   const videos = await page.evaluate(videoList);
