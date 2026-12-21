@@ -2,7 +2,12 @@ import { CATEGORIES, CATEGORY_NAMES, FREE_SECTIONS, KINDS, KIND_NAMES, SORTS, di
 import { CSS, JS } from './ui.js';
 import { OWN_DAYS, PACK, PLANS, SITE_COST } from './credits.js';
 
-const LOGO = '<svg viewBox="0 0 64 64" width="28" height="28" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12.25" cy="45" r="6.6" opacity=".16"/><circle cx="27.25" cy="33" r="6.6" opacity=".3"/><circle cx="38.75" cy="25.5" r="6.6" opacity=".48"/><circle cx="46.75" cy="21" r="6.6" opacity=".72"/></g><circle cx="51.75" cy="19" r="7.5" fill="currentColor"/></svg>';
+// mori's mark: a lowercase m folded from one ribbon, the right leg parted from the second arch by a slit.
+const MORI_M = 'M0 120.75V54.75L45.37 9.37A32 32 0 0 1 100 32V54.75ZM100 120.75V54.75L145.37 9.37A32 32 0 0 1 200 32V97.75A23 23 0 0 1 154 97.75V73.82L190.73 37.09A2.5 2.5 0 0 0 187.19 33.55Z';
+const LOGO = `<svg class="mori-m" viewBox="0 0 200 120.75" width="30" height="18" aria-hidden="true"><path fill="currentColor" d="${MORI_M}"/></svg>`;
+// The app icon: the mark reversed out of a rounded square, ink on the page's background (so it flips in dark mode).
+const APP_ICON = `<svg class="mori-icon" viewBox="0 0 100 100" width="52" height="52" aria-hidden="true"><rect width="100" height="100" rx="23" fill="currentColor"/><path fill="var(--bg)" transform="translate(20 31.9) scale(.3)" d="${MORI_M}"/></svg>`;
+const FAVICON = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="23" fill="#111"/><path fill="#fff" transform="translate(20 31.9) scale(.3)" d="${MORI_M}"/></svg>`)}`;
 
 const icon = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra}>${d}</svg>`;
 const I = {
@@ -145,7 +150,7 @@ export function layout({ title, body, tab = null, head = '', admin = false, memb
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title><meta name="description" content="${esc(desc)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:site_name" content="mori">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
-${admin ? '<meta name="robots" content="noindex">' : ''}<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(LOGO.replaceAll('currentColor', '#111'))}">${head}
+${admin ? '<meta name="robots" content="noindex">' : ''}<link rel="icon" href="${FAVICON}">${head}
 <style>${CSS}</style></head><body>
 ${bare ? body : home ? `<div class="sheet">${content}</div>${bigFooter()}` : `${content}${smallFooter()}`}
 ${admin || bare ? '' : SEARCH_DIALOG}<button type="button" class="ib totop" aria-label="Back to top">${I.up}</button>${JS}${member ? SAVE_JS : ''}</body></html>`;
@@ -420,7 +425,6 @@ export function privacyPage({ member }) {
   });
 }
 
-const SOLID_LOGO = '<svg viewBox="4 10 56 44" width="52" height="40" aria-hidden="true" fill="currentColor"><circle cx="12.25" cy="45" r="6.6" opacity=".18"/><circle cx="27.25" cy="33" r="6.6" opacity=".34"/><circle cx="38.75" cy="25.5" r="6.6" opacity=".55"/><circle cx="46.75" cy="21" r="6.6" opacity=".8"/><circle cx="51.75" cy="19" r="7.5"/></svg>';
 // The sign-in page's logo row, as Mobbin's: grey wordmarks, or the icon and name when Brandfetch is off or has none.
 const WORDMARKS = [['Claude Code', 'claude.ai'], ['Codex', 'openai.com'], ['Cursor', 'cursor.com'], ['Gemini CLI', 'google.com']];
 const wordmark = ([a, domain]) => {
@@ -458,7 +462,7 @@ export function signinPage({ providers, next, failed, shots = [], login = false,
     here: next,
     bare: true,
     body: `<main class="su"><section class="su-left"><div class="su-in">
-<a class="su-logo" href="/" aria-label="mori home">${SOLID_LOGO}</a>
+<a class="su-logo" href="/" aria-label="mori home">${LOGO}</a>
 <div><h1 class="su-h">${login ? 'Log in to mori' : 'Create your free account'}</h1>
 <p class="su-sub">${email ? 'Continue with the account this address belongs to.' : login ? 'Welcome back. Continue with the account you joined with.' : 'Create your free account to see every rebuild running live, section by section. No credit card required.'}</p></div>
 ${auth}
@@ -781,7 +785,7 @@ export function loginPage({ error = '' }) {
   return layout({
     title: 'Sign in · mori review',
     admin: true,
-    body: `<div class="login"><form method="post" action="/admin/login">${LOGO}
+    body: `<div class="login"><form method="post" action="/admin/login">${APP_ICON}
 <h1>Review shares</h1><p>Sign in to approve what people send to the gallery.</p>
 <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
 ${error ? `<p class="err">${esc(error)}</p>` : ''}<button class="btn dark">Sign in</button><a class="back" href="/">Back to mori</a></form></div>`,
@@ -870,7 +874,7 @@ export function consentPage({ member, client, fields, credits }) {
     title: 'Connect to mori',
     member,
     signin: false,
-    body: `<div class="signin"><div class="box consent">${LOGO}<h1>Connect ${esc(client.name)}?</h1>
+    body: `<div class="signin"><div class="box consent">${APP_ICON}<h1>Connect ${esc(client.name)}?</h1>
 <p class="lede">It will be able to search mori and look at sections for you, and read a site's code, which spends your credits: ${plural(SITE_COST, 'credit')} per site. You have ${plural(credits.left, 'credit')} left.</p>
 <ul><li>Signed in as <b>${esc(member.email || member.name)}</b></li><li>It returns to <b>${esc(host)}</b></li></ul>
 <form method="post" action="/oauth/authorize">${Object.entries(fields).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join('')}
@@ -880,5 +884,5 @@ export function consentPage({ member, client, fields, credits }) {
 }
 
 export function messagePage(title, text, { member = null } = {}) {
-  return layout({ title: `${title} · mori`, member, body: `<div class="signin"><div class="box">${LOGO}<h1>${esc(title)}</h1><p class="lede" style="margin:0 auto 28px">${esc(text)}</p><a class="btn dark" href="/discover">Browse the library</a></div></div>` });
+  return layout({ title: `${title} · mori`, member, body: `<div class="signin"><div class="box">${APP_ICON}<h1>${esc(title)}</h1><p class="lede" style="margin:0 auto 28px">${esc(text)}</p><a class="btn dark" href="/discover">Browse the library</a></div></div>` });
 }

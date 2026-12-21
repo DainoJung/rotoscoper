@@ -35,7 +35,7 @@ template{display:none!important}
 .su{display:flex;min-height:100vh;padding:0;max-width:none}
 .su-left{display:flex;flex:1 1 0%;width:100%;justify-content:center}
 .su-in{display:flex;flex-direction:column;align-items:stretch;width:100%;gap:40px;padding:64px 24px 48px}
-.su-logo{align-self:center;display:grid;color:var(--ink)}.su-logo svg{width:auto;height:32px}
+.su-logo{align-self:center;display:grid;color:var(--ink)}.su-logo svg{width:auto;height:28px}
 .su-h{margin:0;text-align:center;text-wrap:balance;font-size:32px;line-height:36px;font-weight:650;letter-spacing:-.02em}
 .su-sub{margin:0;padding-top:12px;text-align:center;font-size:14px;line-height:20px;letter-spacing:.2px;color:var(--soft)}
 .su-auth{display:flex;flex-direction:column;align-items:stretch;gap:16px}
@@ -229,7 +229,7 @@ body.locked{overflow:hidden}
 .demo{margin:96px auto 0;max-width:1200px;padding:40px 40px 0;border-radius:32px;background:var(--sunk);overflow:hidden}
 .demo-app{position:relative;height:640px;border-radius:18px 18px 0 0;background:var(--panel);box-shadow:var(--shadow);overflow:hidden;font-size:13px}
 .app-hd{position:relative;z-index:2;display:flex;align-items:center;gap:18px;height:60px;padding:0 22px;background:var(--panel);border-bottom:1px solid var(--line)}
-.app-hd .brand{font-size:16px}.app-hd .brand svg{width:22px;height:22px}
+.app-hd .brand{font-size:16px}.app-hd .brand svg{width:auto;height:13px}
 .app-hd nav{display:flex;gap:14px;font-weight:600}.app-hd nav span{color:var(--faint)}
 .app-q{flex:1;max-width:340px;margin:0 auto;height:34px;border-radius:999px;background:var(--sunk);display:flex;align-items:center;gap:8px;padding:0 14px;color:var(--soft)}.app-q svg{width:15px;height:15px}
 .app-me{display:flex;gap:12px;align-items:center}.app-me svg{width:17px;height:17px}.app-me i{width:28px;height:28px;border-radius:50%;background:var(--sunk2)}
