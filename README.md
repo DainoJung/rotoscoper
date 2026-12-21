@@ -194,7 +194,7 @@ Every measurement is also a function that takes a Playwright-compatible `page`: 
 
 ## Gallery
 
-Rebuilds people choose to share are collected in the **[rotoscoper gallery](https://mori.now)**, where each one runs live in the page, whole or section by section, at desktop, tablet or phone width. Sections can be browsed by type (hero, pricing, FAQ and so on): mark a section's outermost element with `data-roto-kind="pricing"` and the like to file it yourself; otherwise the type is guessed from its name and what it holds. A free sign-in with GitHub or Google opens every section, the code to read or download, and a list of what you save.
+Rebuilds people choose to share are collected in the **[rotoscoper gallery](https://mori.now)**, where each one runs live in the page, whole or section by section, at desktop, tablet or phone width. Sections can be browsed by type (hero, pricing, FAQ and so on): mark a section's outermost element with `data-roto-kind="pricing"` and the like to file it yourself; otherwise the type is guessed from its name and what it holds. Sites are filed by category too (AI, SaaS, finance and so on): pass `roto share --category saas` or put `data-roto-category="saas"` on the page, or the gallery guesses one. A free sign-in with GitHub or Google opens every section, the code to read or download, and a list of what you save.
 
 ```bash
 npx -y rotoscoper share . --url https://original.example --rebuild http://localhost:5173

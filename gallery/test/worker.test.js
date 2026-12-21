@@ -19,6 +19,14 @@ function fakeProviders() {
     req.on('data', (c) => (body += c));
     req.on('end', () => {
       seen.push({ path: req.url, body: new URLSearchParams(body), auth: req.headers.authorization });
+      const pages = {
+        '/example.com/': ['text/html', '<html><head><meta property="og:site_name" content="Example &amp; Co"><link rel="icon" href="/brand.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.png"><title>Example - a site</title></head></html>'],
+        '/example.com/icon.png': ['image/png', Buffer.alloc(300, 7)],
+      };
+      if (pages[req.url]) {
+        res.writeHead(200, { 'content-type': pages[req.url][0] });
+        return res.end(pages[req.url][1]);
+      }
       const answers = {
         '/github.com/login/oauth/access_token': { access_token: 'gh-token' },
         '/api.github.com/user': { id: 42, login: 'octo', name: 'Octo', avatar_url: 'https://avatars.example/octo.png' },
@@ -144,12 +152,38 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     assert.match(page, /id="section-3"[^>]*data-locked/);
     assert.ok(!page.includes('data-source=') && page.includes(`/signin?next=${encodeURIComponent(`/s/${id}`)}`));
     assert.ok((await (await call('/')).text()).includes(`/s/${id}`));
-    const sections = await (await call('/sections')).text();
+    const old = await call('/sections?type=pricing');
+    assert.strictEqual(old.status, 301);
+    assert.match(old.headers.get('location'), /\/discover\?view=sections&type=pricing$/);
+    const home = await (await call('/')).text();
+    assert.match(home, /Join for free/);
+    assert.match(home, /id="rotoscoper"/);
+    const sites = await (await call('/discover')).text();
+    assert.ok(sites.includes('Example &amp; Co') && sites.includes(`/f/${id}/logo.png`) && sites.includes('a site ·'), "a share without a name, pitch or icon gets the original's");
+    assert.ok(!oauth.seen.some((r) => r.path === '/example.com/brand.svg'), 'an SVG icon is never fetched');
+    const icon = await call(`/f/${id}/logo.png`);
+    assert.strictEqual(icon.headers.get('content-type'), 'image/png');
+    assert.ok(sites.includes(`/s/${id}`) && sites.includes('Categories') && sites.includes('Section types') && !sites.includes('sort=az'));
+    assert.ok((await (await call('/discover?q=exampl')).text()).includes(`/s/${id}`));
+    assert.ok((await (await call('/discover?q=questions')).text()).includes(`/s/${id}`), 'a site is found by a section name');
+    assert.ok(!(await (await call('/discover?q=nothing-like-it')).text()).includes(`/s/${id}`));
+    assert.ok(!(await (await call('/discover?q=100%25')).text()).includes(`/s/${id}`), 'a % in the search is a character, not a wildcard');
+    assert.ok((await (await call('/discover?type=pricing&sort=sections')).text()).includes(`/s/${id}`), 'sites are filtered by a section type they hold');
+    assert.ok(!(await (await call('/discover?type=team')).text()).includes(`/s/${id}"`));
+    const index = await (await call('/api/index')).json();
+    assert.deepStrictEqual(index.sites[0].slice(0, 2), [id, 'example.com']);
+    assert.ok(index.kinds.some(([k, , n]) => k === 'pricing' && n === 1));
+    const [[filed]] = index.categories.filter(([, , n]) => n === 1);
+    assert.ok((await (await call(`/discover?cat=${filed}`)).text()).includes(`/s/${id}`), 'sites are filtered by category');
+    assert.ok(!(await (await call(`/discover?cat=${filed === 'ai' ? 'food' : 'ai'}`)).text()).includes(`/s/${id}"`));
+    const sections = await (await call('/discover?view=sections')).text();
     assert.ok(sections.includes(`/s/${id}#section-0`) && sections.includes(`/s/${id}#section-3`));
-    const pricing = await (await call('/sections?type=pricing')).text();
+    const pricing = await (await call('/discover?view=sections&type=pricing')).text();
     assert.ok(pricing.includes(`/s/${id}#section-2`) && !pricing.includes(`/s/${id}#section-0`));
-    assert.match(await (await call('/sections?type=faq')).text(), new RegExp(`/s/${id}#section-3`));
-    assert.match(await (await call('/sections?type=stats')).text(), new RegExp(`/s/${id}#section-1`));
+    assert.match(await (await call('/discover?view=sections&type=faq')).text(), new RegExp(`/s/${id}#section-3`));
+    assert.match(await (await call('/discover?view=sections&type=stats')).text(), new RegExp(`/s/${id}#section-1`));
+    const byName = await (await call('/discover?view=sections&q=hero&sort=az')).text();
+    assert.ok(byName.includes(`/s/${id}#section-0`) && !byName.includes(`/s/${id}#section-2`));
     const guestCode = await call(`/f/${id}/code.tar.gz`);
     assert.strictEqual(guestCode.status, 303);
     assert.strictEqual(guestCode.headers.get('location'), `/signin?next=/s/${id}`);
@@ -158,6 +192,16 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
 
     const signinPage = await (await call(`/signin?next=/s/${id}`)).text();
     assert.ok(signinPage.includes(`/auth/github?next=${encodeURIComponent(`/s/${id}`)}`) && signinPage.includes('/auth/google?next='));
+    assert.ok(signinPage.includes('name="email"'), 'an address can be typed');
+    const typed = (email) => call('/signin', { method: 'POST', body: new URLSearchParams({ email, next: `/s/${id}` }) });
+    const gmail = await typed('Ana@Gmail.com');
+    assert.strictEqual(gmail.status, 303);
+    assert.strictEqual(gmail.headers.get('location'), `/auth/google?next=${encodeURIComponent(`/s/${id}`)}&hint=ana%40gmail.com`, 'a Gmail address goes straight to Google');
+    const hinted = await call(gmail.headers.get('location'));
+    assert.strictEqual(new URL(hinted.headers.get('location')).searchParams.get('login_hint'), 'ana@gmail.com');
+    const work = await (await typed('ana@studio.co')).text();
+    assert.ok(work.includes('ana@studio.co') && work.includes('hint=ana%40studio.co') && work.includes('/auth/github?next='), 'another address picks its account');
+    assert.strictEqual((await typed('not-an-email')).status, 400);
     const signInWith = async (provider) => {
       const start = await call(`/auth/${provider}?next=/s/${id}`);
       assert.strictEqual(start.status, 303);
@@ -218,7 +262,8 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     assert.strictEqual((await call('/api/reports', { method: 'POST', body: new URLSearchParams({ id, reason: 'I own this' }) })).status, 200);
     assert.strictEqual((await call(`/s/${id}`)).status, 404);
     assert.strictEqual((await onHost(`${id}.localhost`, '/')).status, 404);
-    assert.ok(!(await (await call('/sections')).text()).includes(`/s/${id}#`));
+    assert.ok(!(await (await call('/discover?view=sections')).text()).includes(`/s/${id}#`));
+    assert.ok(!(await (await call('/')).text()).includes(`/s/${id}`));
     const hiddenHome = await (await call('/admin', { headers: admin })).text();
     assert.match(hiddenHome, /Hidden after a report<b>1<\/b>/);
     assert.ok(hiddenHome.includes('agreed to the terms'));
@@ -230,7 +275,7 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     const kinds = { action: 'kinds', 'kind-0': 'faq', 'kind-1': 'features', 'kind-2': 'pricing', 'kind-3': 'faq' };
     assert.strictEqual((await call(`/admin/shares/${id}`, { method: 'POST', headers: { ...admin, origin: base }, body: new URLSearchParams({ ...kinds, 'kind-1': 'nope' }) })).status, 400);
     assert.strictEqual((await call(`/admin/shares/${id}`, { method: 'POST', headers: { ...admin, origin: base }, body: new URLSearchParams(kinds) })).status, 303);
-    assert.match(await (await call('/sections?type=faq')).text(), new RegExp(`/s/${id}#section-0`));
+    assert.match(await (await call('/discover?view=sections&type=faq')).text(), new RegExp(`/s/${id}#section-0`));
     assert.match(await (await call('/privacy')).text(), /Delete|delete/);
     assert.strictEqual((await call('/account/delete', { method: 'POST', headers: { ...member, origin: 'https://evil.test' } })).status, 403);
     const again = await signInWith('github');

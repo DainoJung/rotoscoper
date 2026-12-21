@@ -6,7 +6,8 @@ export const MEMBER_COOKIE = '__Host-roto_member';
 const STATE_COOKIE = '__Host-roto_oauth';
 export const CODE_SITES_PER_DAY = 40;
 
-const at = (env, real) => {
+// Calls to the outside world go to a stand-in server under test.
+export const at = (env, real) => {
   if (!env.OAUTH_TEST_ORIGIN) return real;
   const u = new URL(real);
   return `${env.OAUTH_TEST_ORIGIN}/${u.host}${u.pathname}`;
@@ -43,9 +44,9 @@ export const PROVIDERS = {
   google: {
     name: 'Google',
     ready: (env) => Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
-    authorize: (env, { state, redirect, challenge }) => `${at(env, 'https://accounts.google.com/o/oauth2/v2/auth')}?${new URLSearchParams({
+    authorize: (env, { state, redirect, challenge, hint }) => `${at(env, 'https://accounts.google.com/o/oauth2/v2/auth')}?${new URLSearchParams({
       client_id: env.GOOGLE_CLIENT_ID, redirect_uri: redirect, response_type: 'code', scope: 'openid email profile', state,
-      code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account',
+      code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account', ...(hint ? { login_hint: hint } : {}),
     })}`,
     async profile(env, { code, redirect, verifier }) {
       const token = await call(at(env, 'https://oauth2.googleapis.com/token'), {
@@ -61,6 +62,13 @@ export const PROVIDERS = {
     },
   },
 };
+
+// An address typed on the sign-in page. It is never stored: it only picks the way in and is handed to Google as a hint.
+export const emailOf = (v) => {
+  const e = String(v || '').trim().toLowerCase();
+  return e.length <= 254 && /^[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}$/.test(e) ? e : null;
+};
+export const GOOGLE_MAIL = /@(gmail|googlemail)\.com$/;
 
 export const readyProviders = (env) => Object.entries(PROVIDERS).filter(([, p]) => p.ready(env)).map(([key, p]) => ({ key, name: p.name }));
 
@@ -81,7 +89,8 @@ export async function startSignIn(env, url, key) {
   const state = randomHex(16);
   const verifier = randomHex(32);
   const next = safeNext(url.searchParams.get('next'));
-  const to = provider.authorize(env, { state, redirect: redirectOf(env, url, key), challenge: await challengeOf(verifier) });
+  const hint = emailOf(url.searchParams.get('hint'));
+  const to = provider.authorize(env, { state, redirect: redirectOf(env, url, key), challenge: await challengeOf(verifier), hint });
   return go(to, [cookie(STATE_COOKIE, `${key}.${state}.${verifier}.${encodeURIComponent(next)}`, 600)]);
 }
 
