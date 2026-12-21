@@ -3,7 +3,7 @@ export const LIMITS = {
   siteFiles: 3000,
   perIpPerDay: 150,
   perDay: 300,
-  bytes: { jpg: 5 * 2 ** 20, logo: 256 * 1024, source: 10 * 2 ** 20, code: 60 * 2 ** 20, site: 25 * 2 ** 20, total: 200 * 2 ** 20 },
+  bytes: { section: 512 * 1024, jpg: 5 * 2 ** 20, logo: 256 * 1024, source: 10 * 2 ** 20, code: 60 * 2 ** 20, site: 25 * 2 ** 20, total: 200 * 2 ** 20 },
 };
 
 export class Refused extends Error {
@@ -58,8 +58,10 @@ export function cleanManifest(m) {
   const sections = m.sections.map((s, i) => {
     if (!s || s.shot !== `section-${i}.jpg`) refuse(`section ${i} must have the shot section-${i}.jpg`);
     const known = (v) => typeof v === 'string' && Object.hasOwn(KIND_NAMES, v);
+    if (s.code !== undefined && s.code !== `section-${i}.html`) refuse(`section ${i}'s code must be section-${i}.html`);
     return {
       name: text(s.name || `section ${i + 1}`, 'section name', 60), y: int(s.y, 'section y'), h: int(s.h, 'section height', 1), shot: s.shot,
+      ...(s.code ? { code: s.code } : {}),
       ...(known(s.kind) ? { kind: s.kind } : {}), ...(known(s.guess) ? { guess: s.guess } : {}),
     };
   });
@@ -104,6 +106,7 @@ export function expectedFiles(manifest, site) {
     { name: 'code.tar.gz', max: LIMITS.bytes.code },
     { name: 'code.json', max: LIMITS.bytes.source },
     ...manifest.sections.map((s) => ({ name: s.shot, max: LIMITS.bytes.jpg })),
+    ...manifest.sections.filter((s) => s.code).map((s) => ({ name: s.code, max: LIMITS.bytes.section })),
     ...(manifest.logo ? [{ name: manifest.logo, max: LIMITS.bytes.logo }] : []),
     ...site.map((f) => ({ name: `site/${f.key}`, max: LIMITS.bytes.site, size: f.size })),
   ];
@@ -129,6 +132,7 @@ export function contentType(name, site) {
   if (name.endsWith('.jpg')) return 'image/jpeg';
   if (name.endsWith('.png')) return 'image/png';
   if (name.endsWith('.json')) return 'application/json';
+  if (name.endsWith('.html')) return 'text/plain; charset=utf-8';
   return 'application/gzip';
 }
 

@@ -2,7 +2,9 @@
 // Agents search the library and look at sections for free. Reading a site's code takes it, which costs credits (see credits.js),
 // so an agent cannot carry the whole library off: the same meter as downloading the code on the web.
 import { CATEGORIES, CATEGORY_NAMES, KINDS, KIND_NAMES, randomHex, sha256 } from './rules.js';
-import { OWN_DAYS, PLANS, SITE_COST, creditsOf, owns, takeCode } from './credits.js';
+import { OWN_DAYS, PLANS, SECTION_COST, SITE_CAP, creditsOf, owns, siteCost, takeCode } from './credits.js';
+
+const cr = (n) => `${n} credit${n === 1 ? '' : 's'}`;
 import { consentPage, messagePage } from './pages.js';
 
 const MINUTE = 60 * 1000;
@@ -205,16 +207,23 @@ const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
+    name: 'get_section_code',
+    title: 'Take a section\'s code',
+    description: `Returns one section's own code: a standalone HTML file with its markup and only the CSS it needs. Costs ${cr(SECTION_COST)} the first time; then it stays open to you for ${OWN_DAYS} days. Motion scripts, when a section has them, are in the site's code (read_site_files). Ask the user before spending credits if they have not asked for code.`,
+    inputSchema: { type: 'object', properties: { id: { type: 'string', pattern: '^[a-z0-9-]+:\\d+$', description: '"<site id>:<section number>" from search_sections.' } }, required: ['id'] },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
     name: 'list_site_files',
     title: 'List a site\'s code files',
-    description: `Lists the source files of a rebuilt site, with sizes. Free. Reading them with read_site_files takes the site's code, which costs ${SITE_COST} credit${SITE_COST === 1 ? '' : 's'} once; then every file of that site stays open to you for ${OWN_DAYS} days.`,
+    description: `Lists the source files of a rebuilt site, with sizes. Free. Reading them with read_site_files takes the whole site's code: ${cr(SECTION_COST)} per section, at most ${cr(SITE_CAP * SECTION_COST)}, once; then every file of that site stays open to you for ${OWN_DAYS} days. For one part of a page, get_section_code is cheaper.`,
     inputSchema: { type: 'object', properties: { site: { type: 'string', description: 'The site id from search_sites or search_sections.' } }, required: ['site'] },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
     name: 'read_site_files',
     title: 'Read a site\'s code',
-    description: `Returns the text of up to 20 source files of a rebuilt site. The first read of a site costs ${SITE_COST} credit${SITE_COST === 1 ? '' : 's'} from the user's balance; reading that site again within ${OWN_DAYS} days is free. Pick the files you need with list_site_files first. Ask the user before spending credits if they have not asked for the code.`,
+    description: `Returns the text of up to 20 source files of a rebuilt site. The first read takes the whole site's code: ${cr(SECTION_COST)} per section, at most ${cr(SITE_CAP * SECTION_COST)}, from the user's balance; reading that site again within ${OWN_DAYS} days is free. Pick the files you need with list_site_files first. Ask the user before spending credits if they have not asked for the code.`,
     inputSchema: { type: 'object', properties: {
       site: { type: 'string' },
       paths: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 20, description: 'File paths exactly as list_site_files gives them.' },
@@ -230,7 +239,7 @@ const TOOLS = [
   },
 ];
 
-const INSTRUCTIONS = `mori is a library of websites rebuilt by coding agents with rotoscoper, each measured against its original. Search sites and sections and look at screenshots for free. Reading a site's source code costs ${SITE_COST} credit${SITE_COST === 1 ? '' : 's'} the first time, then it is open for ${OWN_DAYS} days. The rebuilds are for study and reference: the originals' designs, images, fonts, text and logos belong to their owners, so replace them before publishing anything made from this code.`;
+const INSTRUCTIONS = `mori is a library of websites rebuilt by coding agents with rotoscoper, each measured against its original. Search sites and sections and look at screenshots for free. A section's code costs ${cr(SECTION_COST)} (get_section_code), a whole site's ${cr(SECTION_COST)} per section up to ${cr(SITE_CAP * SECTION_COST)} (read_site_files); what you take stays open for ${OWN_DAYS} days. The rebuilds are for study and reference: the originals' designs, images, fonts, text and logos belong to their owners, so replace them before publishing anything made from this code.`;
 
 class ToolError extends Error {}
 const text = (t, structured) => ({ content: [{ type: 'text', text: t }], ...(structured ? { structuredContent: structured } : {}) });
@@ -259,7 +268,7 @@ async function callTool(name, args, ctx) {
     const sites = await Promise.all(r.shares.slice(0, limit).map(async (s) => ({
       id: s.id, name: s.manifest.name || s.domain, domain: s.domain, title: s.manifest.title, category: CATEGORY_NAMES[s.category] || 'Other',
       sections: s.manifest.sections.map((x, i) => `${s.id}:${i} ${x.name}`), code_files: s.manifest.code.files,
-      code: (await owns(env, agent, s.id)) ? 'open to you' : `${SITE_COST} credit${SITE_COST === 1 ? '' : 's'} to read`, page: `${origin}/s/${s.id}`, original: s.manifest.original,
+      whole_code: (await owns(env, agent, s.id)) ? 'open to you' : cr(siteCost(s)), section_code: `${cr(SECTION_COST)} each`, page: `${origin}/s/${s.id}`, original: s.manifest.original,
     })));
     return text(sites.length ? JSON.stringify(sites, null, 1) : 'No sites matched. Try fewer words, or leave the query out to see the newest.', { sites });
   }
@@ -270,6 +279,7 @@ async function callTool(name, args, ctx) {
     const sections = r.items.slice(0, limit).map((x) => ({
       id: `${x.share.id}:${x.i}`, name: x.section.name, type: KIND_NAMES[x.kind] || 'Other', site: x.share.id, site_name: x.share.manifest.name || x.share.domain,
       screenshot: `${origin}/f/${x.share.id}/${x.section.shot}`, page: `${origin}/s/${x.share.id}#section-${x.i}`,
+      code: x.section.code ? cr(SECTION_COST) : `only with the whole site (${cr(siteCost(x.share))})`,
     }));
     return text(sections.length ? JSON.stringify(sections, null, 1) : 'No sections matched. Try another type or fewer words.', { sections });
   }
@@ -280,7 +290,8 @@ async function callTool(name, args, ctx) {
     const section = share.manifest.sections[i];
     if (!section) throw new ToolError(`${share.domain} has sections 0 to ${share.manifest.sections.length - 1}.`);
     const info = { id: `${share.id}:${i}`, name: section.name, site: share.id, site_name: share.manifest.name || share.domain, original: share.manifest.original,
-      top: section.y, height: section.h, viewport: share.manifest.viewport, page: `${origin}/s/${share.id}#section-${i}`, live: `${origin}/s/${share.id}#live` };
+      top: section.y, height: section.h, viewport: share.manifest.viewport,
+      code: section.code ? ((await owns(env, agent, share.id, i)) ? 'open to you' : `${cr(SECTION_COST)} with get_section_code`) : `only with the whole site: read_site_files, ${cr(siteCost(share))}`, page: `${origin}/s/${share.id}#section-${i}`, live: `${origin}/s/${share.id}#live` };
     const content = [{ type: 'text', text: JSON.stringify(info, null, 1) }];
     const obj = await env.FILES.get(`shares/${share.id}/${section.shot}`);
     if (obj && obj.size <= 1.5 * 2 ** 20) {
@@ -291,12 +302,26 @@ async function callTool(name, args, ctx) {
     } else content.push({ type: 'text', text: `Screenshot: ${origin}/f/${share.id}/${section.shot}` });
     return { content, structuredContent: info };
   }
+  if (name === 'get_section_code') {
+    const [id, n] = String(a.id || '').split(':');
+    const share = await site(id);
+    const i = Number.parseInt(n, 10);
+    const section = share.manifest.sections[i];
+    if (!section) throw new ToolError(`${share.domain} has sections 0 to ${share.manifest.sections.length - 1}.`);
+    if (!section.code) throw new ToolError(`This section was shared without code of its own. Take the whole site with read_site_files (${cr(siteCost(share))}). No credits were spent.`);
+    const took = await takeCode(env, agent, share, i, 'mcp');
+    if (!took.ok) throw new ToolError(`Not enough credits: a section's code costs ${cr(SECTION_COST)}, and ${creditLine(took)} More credits: ${origin}/pricing`);
+    const obj = await env.FILES.get(`shares/${share.id}/${section.code}`);
+    if (!obj) throw new ToolError('This section\'s code is not available.');
+    const head = took.charged ? `Took "${section.name}" from ${share.domain} for ${cr(took.charged)}; it is open to you for ${OWN_DAYS} days. ${creditLine(took)}` : `"${section.name}" is open to you: no credits spent.`;
+    return text(`${head}\nAsset paths are relative to the site's root; the site's files are listed by list_site_files.\n\n${await obj.text()}`);
+  }
   if (name === 'list_site_files') {
     const share = await site(a.site);
     const files = (await codeOf(env, share)).map((f) => ({ path: f.path, size: f.size, ...(f.text === null ? { binary: true } : {}) }));
     const open = await owns(env, agent, share.id);
     const credits = await creditsOf(env, agent);
-    const head = open ? `The code of ${share.domain} is open to you: reading it is free.` : `Reading ${share.domain}'s code costs ${SITE_COST} credit${SITE_COST === 1 ? '' : 's'} once. ${creditLine(credits)}`;
+    const head = open ? `The code of ${share.domain} is open to you: reading it is free.` : `Reading ${share.domain}'s code takes the whole site, ${cr(siteCost(share))} once. ${creditLine(credits)}`;
     return text(`${head}\n${JSON.stringify(files, null, 1)}`, { site: share.id, open, credits_left: credits.left, files });
   }
   if (name === 'read_site_files') {
@@ -307,8 +332,8 @@ async function callTool(name, args, ctx) {
     const byPath = new Map(files.map((f) => [f.path, f]));
     const missing = paths.filter((p) => !byPath.has(p));
     if (missing.length === paths.length) throw new ToolError(`None of these files are in ${share.domain}'s code: ${missing.join(', ')}. List them with list_site_files. No credits were spent.`);
-    const took = await takeCode(env, agent, share.id, 'mcp');
-    if (!took.ok) throw new ToolError(`Out of credits: reading ${share.domain}'s code costs ${SITE_COST}, and ${creditLine(took)} More credits come with Pro and Team: ${origin}/pricing`);
+    const took = await takeCode(env, agent, share, -1, 'mcp');
+    if (!took.ok) throw new ToolError(`Not enough credits: ${share.domain}'s whole code costs ${cr(took.cost)}, and ${creditLine(took)} One section's code is ${cr(SECTION_COST)} with get_section_code. More credits: ${origin}/pricing`);
     let room = MAX_TEXT;
     const out = paths.map((p) => {
       const f = byPath.get(p);
@@ -318,7 +343,7 @@ async function callTool(name, args, ctx) {
       room -= body.length;
       return `--- ${p}\n${body}`;
     });
-    const head = took.charged ? `Took ${share.domain}'s code for ${took.charged} credit${took.charged === 1 ? '' : 's'}; it is open to you for ${OWN_DAYS} days. ${creditLine(took)}` : `${share.domain}'s code is open to you: no credits spent.`;
+    const head = took.charged ? `Took ${share.domain}'s code for ${cr(took.charged)}; it is open to you for ${OWN_DAYS} days. ${creditLine(took)}` : `${share.domain}'s code is open to you: no credits spent.`;
     return text(`${head}\nThis rebuild is for study and reference. Replace the original's images, fonts, text and logos before you publish anything made from it (${origin}/terms).\n\n${out.join('\n\n')}`);
   }
   if (name === 'get_credits') {

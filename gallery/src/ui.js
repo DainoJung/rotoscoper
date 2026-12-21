@@ -328,8 +328,14 @@ body.locked{overflow:hidden}
 .pr .sub,.mh .sub,.ms>.sub{font-size:clamp(17px,1.5vw,20px);line-height:1.45;color:var(--soft);max-width:620px}
 .pack{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-top:14px;padding:22px 28px;border-radius:20px;background:var(--sunk);text-align:left}.pack b{display:block;font-size:17px}.pack span{color:var(--soft);font-size:15px}.pack .btn[disabled]{opacity:.55;cursor:default}
 .pr-how{padding-top:176px}.pr-how .big{text-align:center;margin-bottom:48px}
-.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.how>div{padding:28px;border-radius:24px;background:var(--sunk)}
+.how{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.how>div{padding:28px;border-radius:24px;background:var(--sunk)}
 .how i{display:inline-block;font-style:normal;font-size:13px;font-weight:650;padding:4px 10px;border-radius:999px;background:var(--panel)}.how b{display:block;margin-top:22px;font-size:21px;letter-spacing:-.02em}.how p{margin:8px 0 0;color:var(--soft);font-size:15px;line-height:1.5}
+.sec .label>span{margin-left:auto}.sec .label .sc{margin-left:4px;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;border:0;background:var(--sunk);color:var(--ink);font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}.sec .label .sc svg{width:14px;height:14px}.sec .label .sc.on{background:var(--accent);color:var(--on)}.sec .label .sc[disabled]{opacity:.5}
+.plan form{margin:0}.pack form{margin:0}
+.bill{max-width:760px;margin:0 auto;padding:56px 0 96px}.bill h1{font-size:34px;letter-spacing:-.03em;margin:0 0 28px}
+.bill-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.bill-grid>div{padding:20px;border-radius:18px;background:var(--sunk)}.bill-grid span{display:block;color:var(--soft);font-size:13px}.bill-grid b{display:block;margin-top:8px;font-size:24px;letter-spacing:-.02em}.bill-grid small{display:block;margin-top:4px;color:var(--faint);font-size:12.5px}
+.bill-acts{display:flex;flex-wrap:wrap;gap:10px;margin:24px 0 16px}.bill-acts form{margin:0}
+@media (max-width:640px){.bill-grid{grid-template-columns:1fr}}
 .menu .cr span{margin-left:auto;color:var(--soft);font-size:13px}
 .mcs{padding-top:176px}
 .mc-agents{display:flex;flex-wrap:wrap;gap:36px;margin-top:64px;color:var(--ink)}.mc-agents svg{width:40px;height:40px}
@@ -555,6 +561,7 @@ export const JS = `<script>
     $$('[data-bill]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
     const seg = b.closest('.seg'); if (seg && seg._place) seg._place();
     $$('[data-yearly]').forEach((el) => { el.textContent = el.dataset[k]; });
+    $$('[data-period]').forEach((el) => { el.value = k; });
   });
 
   // copy buttons

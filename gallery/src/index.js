@@ -1,8 +1,9 @@
 import { CATEGORIES, CATEGORY_NAMES, KINDS, namesOf, KIND_NAMES, LIMITS, categoriesMatching, categoryFor, discoverHref, discoverQuery, kindFor, kindsMatching, Refused, cleanManifest, cleanFiles, contentType, cookieOf, domainOf, keyOf, parseRange, randomHex, safeNext, sameText, sandboxLabel, sandboxUrl, sha256, underSandbox } from './rules.js';
 import { GOOGLE_MAIL, at, deleteMember, emailOf, finishSignIn, memberOf, readyProviders, savedOf, signOut, startSignIn, toggleSave } from './members.js';
 import { oauthRoute, isOAuthPath } from './mcp.js';
-import { creditsOf, owns, takeCode } from './credits.js';
-import { setBrandfetch, homePage, pricingPage, mcpPage, discoverPage, sitePage, adminPage, loginPage, messagePage, signinPage, savedPage, privacyPage, termsPage } from './pages.js';
+import { creditsOf, openOf, owns, takeCode } from './credits.js';
+import { billingOf, billingOn, cancelFor, checkout, portal, webhook } from './billing.js';
+import { setBrandfetch, homePage, pricingPage, mcpPage, billingPage, discoverPage, sitePage, adminPage, loginPage, messagePage, signinPage, savedPage, privacyPage, termsPage } from './pages.js';
 
 const DAY = 24 * 3600 * 1000;
 const PER_PAGE = 24;
@@ -159,7 +160,7 @@ async function serveFile(req, env, share, name) {
   head.writeHttpMetadata(headers);
   headers.set('etag', head.httpEtag);
   headers.set('accept-ranges', 'bytes');
-  headers.set('cache-control', share.status === 'approved' && !CODE_FILES.has(name) ? 'public, max-age=86400' : 'private, no-store');
+  headers.set('cache-control', share.status === 'approved' && !isCode(name) ? 'public, max-age=86400' : 'private, no-store');
   headers.set('x-content-type-options', 'nosniff');
   if (name === 'code.tar.gz') headers.set('content-disposition', `attachment; filename="${share.domain.replace(/[^a-z0-9.-]/gi, '_')}-rotoscoper.tar.gz"`);
   if (req.headers.get('if-none-match') === head.httpEtag) return new Response(null, { status: 304, headers });
@@ -180,6 +181,8 @@ async function serveFile(req, env, share, name) {
 }
 
 const CODE_FILES = new Set(['code.tar.gz', 'code.json']);
+const SECTION_CODE = /^section-(\d+)\.html$/;
+const isCode = (name) => CODE_FILES.has(name) || SECTION_CODE.test(name || '');
 
 async function kindsOf(env, share) {
   const { results } = await env.DB.prepare('SELECT i, kind FROM sections WHERE share_id = ?').bind(share.id).all();
@@ -495,6 +498,16 @@ async function route(req, env) {
   if (parts[0] === 'auth' && parts.length === 2 && req.method === 'GET') return (await startSignIn(env, url, parts[1])) || html(messagePage('Not here', 'There is no such way to sign in.'), 404);
   if (parts[0] === 'auth' && parts.length === 3 && parts[2] === 'callback' && req.method === 'GET') return (await finishSignIn(req, env, url, parts[1])) || html(messagePage('Not here', 'There is no such way to sign in.'), 404);
   if (parts[0] === 'signout' && req.method === 'POST') return sameOrigin ? signOut(req, env) : new Response('wrong origin', { status: 403 });
+  if (parts[0] === 'billing' && parts.length === 2 && req.method === 'POST') {
+    if (parts[1] === 'webhook') return billingOn(env) ? webhook(req, env) : new Response('billing is off', { status: 404 });
+    if (!sameOrigin) return new Response('wrong origin', { status: 403 });
+    const member = await memberOf(req, env);
+    if (!member) return redirect('/signin?next=/pricing');
+    if (!billingOn(env)) return redirect('/pricing');
+    const origin = env.GALLERY_ORIGIN || url.origin;
+    if (parts[1] === 'checkout') return checkout(req, env, member, origin);
+    if (parts[1] === 'portal') return portal(env, member, origin);
+  }
   if (parts[0] === 'account' && parts[1] === 'agents' && parts[2] === 'disconnect' && req.method === 'POST') {
     if (!sameOrigin) return new Response('wrong origin', { status: 403 });
     const member = await memberOf(req, env);
@@ -504,6 +517,7 @@ async function route(req, env) {
   if (parts[0] === 'account' && parts[1] === 'delete' && req.method === 'POST') {
     if (!sameOrigin) return new Response('wrong origin', { status: 403 });
     const member = await memberOf(req, env);
+    if (member) await cancelFor(env, member);
     return member ? deleteMember(req, env, member) : redirect('/');
   }
   if (isOAuthPath(url.pathname)) {
@@ -519,8 +533,11 @@ async function route(req, env) {
       const body = await req.json().catch(() => ({}));
       const share = await getShare(env, String(body.share || ''));
       if (!share || share.status !== 'approved') return json({ error: 'no such share' }, 404);
-      const took = await takeCode(env, member, share.id, 'web');
-      return json({ ok: took.ok, charged: took.charged, left: took.left }, took.ok ? 200 : 402);
+      const section = body.section === undefined ? -1 : Number(body.section);
+      if (!Number.isInteger(section) || section < -1 || section >= share.manifest.sections.length) return json({ error: 'no such section' }, 400);
+      if (section >= 0 && !share.manifest.sections[section].code) return json({ error: 'this section has no code of its own: take the whole site' }, 404);
+      const took = await takeCode(env, member, share, section, 'web');
+      return json({ ok: took.ok, charged: took.charged, cost: took.cost, left: took.left }, took.ok ? 200 : 402);
     }
     if (req.method === 'POST' && parts[1] === 'saves' && parts.length === 2) {
       if (!sameOrigin) return json({ error: 'wrong origin' }, 403);
@@ -544,7 +561,7 @@ async function route(req, env) {
     return json({ error: 'not found' }, 404);
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('method not allowed', { status: 405 });
-  const member = parts[0] === 'f' && !CODE_FILES.has(parts[2]) ? null : await memberOf(req, env);
+  const member = parts[0] === 'f' && !isCode(parts[2]) ? null : await memberOf(req, env);
   if (member && parts[0] !== 'f') member.credits = await creditsOf(env, member);
   if (parts.length === 0) {
     const { latest, kinds, categories, sample } = await overview(env, { sites: 24, sample: 18 });
@@ -568,7 +585,11 @@ async function route(req, env) {
     const { sample } = await overview(env, { sites: 24, sample: 24 });
     return html(signinPage({ providers: readyProviders(env), next, failed: url.searchParams.has('failed'), shots: sample, login: url.searchParams.get('mode') === 'login' }), 200, { 'cache-control': 'no-store' });
   }
-  if (parts[0] === 'pricing' && parts.length === 1) return html(pricingPage({ member }));
+  if (parts[0] === 'pricing' && parts.length === 1) return html(pricingPage({ member, billing: billingOn(env) }), 200, { 'cache-control': 'no-store' });
+  if (parts[0] === 'account' && parts[1] === 'billing' && parts.length === 2) {
+    if (!member) return redirect('/signin?next=/account/billing');
+    return html(billingPage({ member, account: await billingOf(env, member), billing: billingOn(env), done: url.searchParams.get('done') }), 200, { 'cache-control': 'no-store' });
+  }
   if (parts[0] === 'mcp' && parts.length === 1) {
     const { kinds } = await overview(env, { sites: 24, sample: 6 });
     return html(mcpPage({ member, shots: (kinds.find((k) => k.kind === 'pricing') || {}).shots || [] }));
@@ -584,14 +605,15 @@ async function route(req, env) {
     const share = await getShare(env, parts[1]);
     if (!share || share.status !== 'approved') return html(messagePage('Not here', 'This page is not public, or it was taken down.', { member }), 404);
     const more = (await env.DB.prepare("SELECT * FROM shares WHERE status = 'approved' AND id != ? ORDER BY reviewed_at DESC LIMIT 3").bind(share.id).all()).results.map(parse);
-    return html(sitePage(share, { files: `/f/${share.id}`, live: await liveUrl(env, share), kinds: await kindsOf(env, share), member, more, owned: await owns(env, member, share.id), saved: await savedOf(env, member, [share.id, ...more.map((s) => s.id)]) }));
+    return html(sitePage(share, { files: `/f/${share.id}`, live: await liveUrl(env, share), kinds: await kindsOf(env, share), member, more, open: await openOf(env, member, share.id), saved: await savedOf(env, member, [share.id, ...more.map((s) => s.id)]) }));
   }
   if (parts[0] === 'f' && parts.length === 3) {
     const share = await getShare(env, parts[1]);
     const shown = share && share.status === 'approved' ? share : null;
-    if (shown && CODE_FILES.has(parts[2])) {
+    if (shown && isCode(parts[2])) {
       if (!member) return parts[2] === 'code.tar.gz' ? redirect(`/signin?next=/s/${share.id}`) : json({ error: 'sign in to read the code' }, 401);
-      if (!(await owns(env, member, share.id))) return parts[2] === 'code.tar.gz' ? redirect(`/s/${share.id}#code`) : json({ error: 'take the code first: it costs a credit' }, 402);
+      const section = SECTION_CODE.test(parts[2]) ? Number(SECTION_CODE.exec(parts[2])[1]) : -1;
+      if (!(await owns(env, member, share.id, section))) return parts[2] === 'code.tar.gz' ? redirect(`/s/${share.id}#code`) : json({ error: 'take the code first: it costs credits' }, 402);
     }
     return serveFile(req, env, shown, parts[2]);
   }

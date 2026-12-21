@@ -1,6 +1,6 @@
 import { CATEGORIES, CATEGORY_NAMES, FREE_SECTIONS, KINDS, KIND_NAMES, SORTS, discoverHref, esc } from './rules.js';
 import { CSS, JS } from './ui.js';
-import { OWN_DAYS, PACK, PLANS, SITE_COST } from './credits.js';
+import { OWN_DAYS, PACK, PLANS, SECTION_COST, SITE_CAP, siteCost } from './credits.js';
 
 // mori's mark: a lowercase m folded from one ribbon, the right leg parted from the second arch by a slit.
 const MORI_M = 'M0 120.75V54.75L45.37 9.37A32 32 0 0 1 100 32V54.75ZM100 120.75V54.75L145.37 9.37A32 32 0 0 1 200 32V97.75A23 23 0 0 1 154 97.75V73.82L190.73 37.09A2.5 2.5 0 0 0 187.19 33.55Z';
@@ -120,7 +120,7 @@ function header({ chrome, tab, member, here, admin, q, view, signin }) {
   const nav = (href, name, key) => `<a href="${href}" class="${tab === key ? 'on' : ''}">${name}</a>`;
   const who = member
     ? `<a class="ib" href="/saved" title="Saved" aria-label="Saved">${I.save}</a><details class="me"><summary aria-label="Account">${member.avatar ? `<img src="${esc(member.avatar)}" alt="" referrerpolicy="no-referrer">` : `<span class="av">${initial(member.name || member.email)}</span>`}</summary>
-<div class="menu"><div class="who"><b>${esc(member.name || 'Signed in')}</b>${esc(member.email || '')}</div><a href="/saved">${I.save}Saved</a>${member.credits ? `<a class="cr" href="/pricing">Credits<span>${member.credits.left} left</span></a>` : ''}<a href="/mcp">Connect your agent</a><form method="post" action="/signout"><button>Sign out</button></form></div></details>`
+<div class="menu"><div class="who"><b>${esc(member.name || 'Signed in')}</b>${esc(member.email || '')}</div><a href="/saved">${I.save}Saved</a>${member.credits ? `<a class="cr" href="/account/billing">Credits<span>${member.credits.left} left</span></a>` : ''}<a href="/mcp">Connect your agent</a><form method="post" action="/signout"><button>Sign out</button></form></div></details>`
     : signin === false ? '' : `<a class="hd-link" href="${signinHref(here).replace('?', '?mode=login&amp;')}">Log in</a><a class="btn dark small" href="${signinHref(here)}">Sign up</a>`;
   if (chrome === 'home') {
     return `<header class="hd home"><div class="hd-in"><a class="brand" href="/">${LOGO}mori</a>
@@ -356,31 +356,40 @@ export function termsPage({ member }) {
 // Pricing. Plans give credits each month; taking a site's code costs credits (credits.js holds the numbers).
 // Free is what runs today; Pro, Team and extra credits are announced without checkout, so their buttons wait.
 const PLAN_CARDS = [
-  { key: 'free', for: 'For browsing and learning', unit: 'forever', cta: 'join',
-    head: '', list: [`${plural(PLANS.free.credits, 'credit')} a month`, 'Every site and section, live and searchable', 'Save sites and sections', 'mori MCP for your agents', 'rotoscoper skill, free and open source'] },
+  { key: 'free', for: 'For trying it out', unit: 'forever', cta: 'join',
+    head: '', list: [`${plural(PLANS.free.credits, 'credit')} a month to try it`, 'Every site and section, live and searchable', 'Save sites and sections', 'mori MCP for your agents', 'rotoscoper skill, free and open source'] },
   { key: 'pro', for: 'For people who build with agents', unit: 'per month', tag: 'Popular',
     head: 'Everything in Free, plus', list: [`${plural(PLANS.pro.credits, 'credit')} a month`, ['Collections to sort what you save', 'Soon'], ['Early access to new rebuilds', 'Soon']] },
   { key: 'team', for: 'For teams and studios', unit: 'per member/month',
     head: 'Everything in Pro, plus', list: [`${plural(PLANS.team.credits, 'credit')} a month per member`, ['Invite teammates', 'Soon'], ['Shared collections and notes', 'Soon'], ['One bill for the team', 'Soon']] },
 ];
 const PRICE_FAQ = [
-  ['What is a credit?', `Taking a site's code costs ${plural(SITE_COST, 'credit')}: downloading it, reading it on mori, or an agent reading it through the mori MCP. After that the whole site's code stays open to you for ${OWN_DAYS} days at no cost. Searching, screenshots, the live views and saving are free and use no credits.`],
+  ['What is a credit?', `A section's code (a hero, a pricing table, a footer) costs ${plural(SECTION_COST, 'credit')}: its markup and just the CSS it needs, in one file. A whole site's code costs ${plural(SECTION_COST, 'credit')} per section, at most ${plural(SITE_CAP * SECTION_COST, 'credit')}. It is the same on mori and through the MCP, and what you take stays open to you for ${OWN_DAYS} days. Searching, screenshots, the live views and saving use no credits.`],
   ['Why credits and not unlimited?', 'Each rebuild is someone\'s careful work, measured against its original. Credits let you take what you need for a project while keeping the library from being copied off in bulk.'],
   ['Do credits carry over?', `A plan's monthly credits renew on the 1st of each month (UTC) and unused ones do not carry over. Extra credits never expire and are spent after the monthly ones.`],
-  ['When do Pro and Team open?', 'Soon. Until then everyone is on the free plan and nothing is charged.'],
+  ['How do I change or cancel my plan?', 'From <a href="/account/billing">your account</a>: change plan, seats or card, or cancel, and the plan runs to the end of what you paid for.'],
+  ['What does Team add?', `${plural(PLANS.team.credits, 'credit')} a month for each member you pay for, in one pool, and one bill. Inviting teammates into the pool comes soon.`],
   ['What is the mori MCP?', 'A server your coding agent connects to, so it can search the library, look at sections and read a rebuild\'s code while it builds. It is on every plan and spends the same credits. <a href="/mcp">Set it up</a>.'],
   ['Is rotoscoper free?', 'Yes. rotoscoper is MIT licensed and runs inside your own coding agent, so the model it uses is billed by your agent, not by mori. Sharing a rebuild with <code>roto share</code> is free too.'],
 ];
 
-export function pricingPage({ member = null }) {
+export function pricingPage({ member = null, billing = false }) {
   const price = (p, k) => `$${p[k]}`;
   const item = (x) => {
     const [text, tag] = Array.isArray(x) ? x : [x, ''];
     return `<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg><span>${text}</span>${tag ? `<em>${tag}</em>` : ''}</li>`;
   };
-  const cta = (c) => (c.cta === 'join'
-    ? (member ? '<a class="btn line" href="/discover">Browse the library</a>' : '<a class="btn line" href="/signin?next=/discover">Join for free</a>')
-    : `<button type="button" class="btn${c.tag ? ' dark' : ' line'}" disabled>Coming soon</button>`);
+  const mine = member && member.credits ? member.credits.plan : null;
+  const cls = (c) => `btn${c.tag ? ' dark' : ' line'}`;
+  const cta = (c) => {
+    if (c.cta === 'join') return member ? `<a class="btn line" href="/discover">${mine === 'free' ? 'Your plan · browse' : 'Browse the library'}</a>` : '<a class="btn line" href="/signin?next=/discover">Join for free</a>';
+    if (!billing) return `<button type="button" class="${cls(c)}" disabled>Coming soon</button>`;
+    if (!member) return `<a class="${cls(c)}" href="/signin?next=/pricing">Get ${PLANS[c.key].name}</a>`;
+    if (mine === c.key) return '<form method="post" action="/billing/portal"><button class="btn line">Your plan · manage</button></form>';
+    return `<form method="post" action="/billing/checkout"><input type="hidden" name="kind" value="plan"><input type="hidden" name="plan" value="${c.key}"><input type="hidden" name="period" value="yearly" data-period><button class="${cls(c)}">${mine && mine !== 'free' ? 'Switch' : 'Get'} ${PLANS[c.key].name}</button></form>`;
+  };
+  const packCta = !billing ? '<button type="button" class="btn line" disabled>Coming soon</button>'
+    : member ? '<form method="post" action="/billing/checkout"><input type="hidden" name="kind" value="pack"><button class="btn line">Buy credits</button></form>' : '<a class="btn line" href="/signin?next=/pricing">Buy credits</a>';
   const cards = PLAN_CARDS.map((c) => {
     const p = PLANS[c.key];
     return `<div class="plan${c.tag ? ' hot' : ''}" data-reveal><div class="plan-top"><h3>${p.name}${c.tag ? `<i>${c.tag}</i>` : ''}</h3><p>${c.for}</p></div>
@@ -389,9 +398,10 @@ ${cta(c)}${c.head ? `<h4>${c.head}</h4>` : ''}<ul>${c.list.map(item).join('')}</
   }).join('');
   const save = Math.max(...['pro', 'team'].map((k) => Math.round((1 - PLANS[k].yearly / PLANS[k].monthly) * 100)));
   const steps = [
-    ['Free', 'Search', 'Every site and section, with screenshots and live views.'],
-    [plural(SITE_COST, 'credit'), 'Take a site\'s code', 'Download it, read it here, or let your agent read it over MCP.'],
-    [`${OWN_DAYS} days`, 'Keep it open', 'The whole site\'s code stays open to you, at no cost.'],
+    ['Free', 'Search and look', 'Every site and section, with screenshots and live views.'],
+    [plural(SECTION_COST, 'credit'), 'Take a section', 'Its markup and the CSS it needs, ready to drop into your page.'],
+    [`Up to ${SITE_CAP}`, 'Or the whole site', `${plural(SECTION_COST, 'credit')} per section, never more than ${plural(SITE_CAP * SECTION_COST, 'credit')}, every file included.`],
+    [`${OWN_DAYS} days`, 'Keep it open', 'Take it again, download it or let your agent read it, at no cost.'],
   ];
   return layout({
     title: 'Pricing · mori',
@@ -401,14 +411,31 @@ ${cta(c)}${c.head ? `<h4>${c.head}</h4>` : ''}<ul>${c.list.map(item).join('')}</
     tab: 'pricing',
     description: `mori is free to browse. Taking a site's code costs a credit, and every plan, the free one too, gives credits each month.`,
     body: `<section class="pr wrap"><h1 class="pr-h">Build like<br>the original.</h1>
-<p class="sub">Browse for free. Take a site's code for ${plural(SITE_COST, 'credit')}.<br>Every plan gives credits each month.</p>
+<p class="sub">Browse for free. Take a section's code for ${plural(SECTION_COST, 'credit')}.<br>Every plan gives credits each month.</p>
 <div class="pr-bill" role="group" aria-label="Billing"><div class="seg"><button type="button" class="on" data-bill="yearly" aria-pressed="true">Yearly</button><button type="button" data-bill="monthly" aria-pressed="false">Monthly</button></div><span>Save up to ${save}% yearly</span></div>
 <div class="plans">${cards}</div>
-<div class="pack" data-reveal><div><b>Extra credits</b><span>${plural(PACK.credits, 'credit')} for $${PACK.price}, on any plan. They never expire.</span></div><button type="button" class="btn line" disabled>Coming soon</button></div>
-<p class="pr-note">Prices in US dollars. Paid plans and extra credits open soon: nothing is charged today.</p></section>
+<div class="pack" data-reveal><div><b>Extra credits</b><span>${plural(PACK.credits, 'credit')} for $${PACK.price}, on any plan. They never expire.</span></div>${packCta}</div>
+<p class="pr-note">${billing ? 'Prices in US dollars, before any tax. Payments by Stripe; cancel any time from your account.' : 'Prices in US dollars. Paid plans and extra credits open soon: nothing is charged today.'}</p></section>
 <section class="pr-how wrap"><h2 class="big" data-reveal>How credits work</h2><div class="how">${steps.map(([tag, h, p]) => `<div data-reveal><i>${tag}</i><b>${h}</b><p>${p}</p></div>`).join('')}</div></section>
 <section class="pr-faq wrap"><h2 class="big" data-reveal>Questions</h2><div class="faq">${PRICE_FAQ.map(([q, a]) => `<details data-reveal><summary>${q}<i class="pm" aria-hidden="true"></i></summary><p>${a}</p></details>`).join('')}</div></section>
 <section class="end wrap"><h2 data-reveal>See how it moves.<br>Then build it.</h2><div class="ctas"><a class="btn dark" href="/discover">Browse the library ${I.arrow}</a></div></section>`,
+  });
+}
+
+export function billingPage({ member, account, billing, done }) {
+  const c = member.credits;
+  const plan = PLANS[c.plan];
+  const thanks = done === 'plan' ? 'Thank you. Your plan starts as soon as Stripe confirms the payment, usually within a few seconds: refresh if it does not show yet.'
+    : done === 'pack' ? 'Thank you. Your credits arrive as soon as Stripe confirms the payment, usually within a few seconds.' : '';
+  return layout({
+    title: 'Billing · mori',
+    member,
+    here: '/account/billing',
+    body: `<div class="bill">${thanks ? `<div class="flash">${thanks}</div>` : ''}<h1>Plan and credits</h1>
+<div class="bill-grid"><div><span>Plan</span><b>${plan.name}${c.plan === 'team' ? ` · ${plural(c.seats, 'seat')}` : ''}</b></div><div><span>Credits left</span><b>${c.left}</b><small>${c.monthly} of ${c.allowance} this month, ${c.extra} extra</small></div><div><span>Monthly credits renew</span><b>${new Date(c.resets).toISOString().slice(0, 10)}</b></div></div>
+<div class="bill-acts">${account.stripe_customer && billing ? '<form method="post" action="/billing/portal"><button class="btn dark">Manage plan and payment</button></form>' : '<a class="btn dark" href="/pricing">See plans</a>'}${billing ? '<form method="post" action="/billing/checkout"><input type="hidden" name="kind" value="pack"><button class="btn line">Buy extra credits</button></form>' : ''}</div>
+<p class="hint">A section's code costs ${plural(SECTION_COST, 'credit')}, a whole site's at most ${plural(SITE_CAP * SECTION_COST, 'credit')}. <a href="/pricing">How credits work</a></p>
+<p class="hint">Account id <code>${esc(account.id)}</code>: give it when you write to us about a payment.</p></div>`,
   });
 }
 
@@ -646,8 +673,8 @@ const VIEW_JS = `<script>
     const b = e.target.closest('[data-take]');
     if (!b || b.disabled) return;
     b.disabled = true;
-    fetch('/api/take', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ share: b.dataset.take }) }).then((r) => {
-      if (r.ok) { location.hash = '#code'; location.reload(); return; }
+    fetch('/api/take', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ share: b.dataset.take, section: +(b.dataset.section || -1) }) }).then((r) => {
+      if (r.ok) { location.hash = +(b.dataset.section || -1) >= 0 ? '#sections' : '#code'; location.reload(); return; }
       b.disabled = false;
       const note = document.querySelector('[data-take-note]');
       const msg = r.status === 402 ? 'You have no credits left this month. <a href="/pricing">Get more</a>' : 'That did not work: try again.';
@@ -682,20 +709,26 @@ const VIEW_JS = `<script>
 })();
 </script>`;
 
-export function sitePage(share, { files, admin = false, live = null, flash = '', kinds = [], member = null, saved = new Set(), more = [], owned = false }) {
+export function sitePage(share, { files, admin = false, live = null, flash = '', kinds = [], member = null, saved = new Set(), more = [], open: took = { site: false, sections: new Set() } }) {
   const m = share.manifest;
   const [vw, vh] = m.viewport.split('x').map(Number);
   const here = `/s/${share.id}`;
   const open = admin || Boolean(member);
   const cat = share.category || 'other';
   const kindPick = (i) => `<select name="kind-${i}" form="kinds" aria-label="Section type">${KINDS.map(([k, name]) => `<option value="${k}"${k === kinds[i] ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>`;
+  const secCode = (s, i) => {
+    if (!s.code || admin) return s.code && admin ? `<a class="sc" href="${files}/${s.code}" target="_blank">${I.code || ''}Code</a>` : '';
+    if (took.site || took.sections.has(i)) return `<a class="sc on" href="${files}/${s.code}" download="${esc(share.domain)}-section-${i + 1}.html">${I.down}Code</a>`;
+    if (!member) return `<a class="sc" href="${signinHref(`${here}#section-${i}`)}">Code · ${plural(SECTION_COST, 'credit')}</a>`;
+    return `<button type="button" class="sc" data-take="${share.id}" data-section="${i}">Code · ${plural(SECTION_COST, 'credit')}</button>`;
+  };
   const sections = m.sections.map((s, i) => {
     const locked = !open && i >= FREE_SECTIONS;
     const kind = kinds[i] || 'other';
     return `<div class="sec" id="section-${i}" data-y="${s.y}" data-h="${s.h}" data-kind="${kind}" data-name="${esc(s.name)}" data-sub="${esc(KIND_NAMES[kind])} · section ${i + 1} of ${m.sections.length}" data-shot="${files}/${s.shot}"${locked ? ' data-locked' : ''}>
 <button type="button" class="shot" aria-label="Open ${esc(s.name)}"><img src="${files}/${s.shot}" alt="${esc(s.name)}" loading="lazy"><span class="badge">${esc(KIND_NAMES[kind])}</span>${locked ? `<span class="lockb">${I.lock} Sign in to see it running</span>` : ''}</button>
 ${admin ? '' : saveButton({ member, saved, share: share.id, section: i, here })}
-<div class="label"><b>${esc(s.name)}</b><span>${i + 1} of ${m.sections.length}</span></div>${admin ? `<div class="label">${kindPick(i)}</div>` : ''}</div>`;
+<div class="label"><b>${esc(s.name)}</b><span>${i + 1} of ${m.sections.length}</span>${secCode(s, i)}</div>${admin ? `<div class="label">${kindPick(i)}</div>` : ''}</div>`;
   }).join('');
   const present = KINDS.filter(([k]) => kinds.includes(k));
   const typePick = `<details class="pick" data-for="sections"><summary><b>All types</b>${I.down}</summary><div class="menu"><button type="button" class="on" data-kind-pick="" data-name="All types">All types<span>${m.sections.length}</span></button>${present.map(([k, name]) => `<button type="button" data-kind-pick="${k}" data-name="${esc(name)}">${esc(name)}<span>${kinds.filter((x) => x === k).length}</span></button>`).join('')}</div></details>`;
@@ -711,13 +744,14 @@ ${share.status !== 'rejected' ? '<button class="btn small" name="action" value="
     ? `<div class="stage-live"><div class="dev" data-kind="desktop"><div class="dev-bar" aria-hidden="true"><i></i><i></i><i></i><span class="dev-url">${I.lock}${esc(share.domain)}</span></div><div class="dev-status" aria-hidden="true"><b>9:41</b><span class="dev-island"></span><span class="dev-sig"><i></i><i></i><i></i><i></i></span></div><div class="dev-view"><iframe title="${esc(share.domain)} running live" sandbox="allow-scripts allow-same-origin allow-popups"></iframe></div></div></div>`
     : `<div class="stage"><img src="${files}/${m.sections[0].shot}" alt="" loading="lazy"></div><p class="hint">The live view is not switched on for this gallery yet.</p>`;
   const fileCount = plural(m.code.files, 'file');
-  const has = admin || owned;
-  const cost = plural(SITE_COST, 'credit');
+  const has = admin || took.site;
+  const cost = plural(siteCost(share), 'credit');
+  const anySection = m.sections.some((s) => s.code);
   const left = member && member.credits ? member.credits.left : 0;
   const get = has ? `<a class="btn" href="${files}/code.tar.gz" download>${I.down}Download the code</a>`
-    : member ? `<button type="button" class="btn" data-take="${share.id}">${I.down}Get the code · ${cost}</button>` : `<a class="btn" href="${signinHref(here)}">Sign in to get the code</a>`;
+    : member ? `<button type="button" class="btn" data-take="${share.id}" data-section="-1">${I.down}Get the whole code · ${cost}</button>` : `<a class="btn" href="${signinHref(here)}">Sign in to get the code</a>`;
   const codeGate = member
-    ? `<div class="codegate"><div><h2>Take the code</h2><p>Use ${cost} to read all ${fileCount} of this rebuild here and download them. It stays open to you for ${OWN_DAYS} days.</p><button type="button" class="btn dark" data-take="${share.id}">Take the code · ${cost}</button><p class="hint" data-take-note>${left ? `You have ${plural(left, 'credit')} left. <a href="/pricing">How credits work</a>` : 'You have no credits left this month. <a href="/pricing">Get more</a>'}</p></div></div>`
+    ? `<div class="codegate"><div><h2>Take the whole code</h2><p>Use ${cost} to read all ${fileCount} of this rebuild here and download them, every section included. It stays open to you for ${OWN_DAYS} days.${anySection ? ` For one part of the page, take just that section's code for ${plural(SECTION_COST, 'credit')} from the Sections tab.` : ''}</p><button type="button" class="btn dark" data-take="${share.id}" data-section="-1">Take the whole code · ${cost}</button><p class="hint" data-take-note>${left ? `You have ${plural(left, 'credit')} left. <a href="/pricing">How credits work</a>` : 'You have no credits left this month. <a href="/pricing">Get more</a>'}</p></div></div>`
     : `<div class="codegate"><div><h2>Read the code</h2><p>Sign in free to read all ${fileCount} of this rebuild here and download them. Every account gets ${plural(PLANS.free.credits, 'credit')} a month.</p><a class="btn dark" href="${signinHref(here)}">Sign in</a></div></div>`;
   const report = admin ? '' : `<details class="more-menu"><summary aria-label="More">${I.more}</summary><div class="menu">${live ? `<a href="${esc(live)}" target="_blank" rel="noopener">${I.out}Open it full screen</a>` : ''}<a href="${esc(m.original)}" target="_blank" rel="noopener nofollow">${I.out}Visit the original</a><a href="#report" onclick="document.getElementById('report').open=true">${I.flag}Report this page</a></div></details>`;
   const moreHtml = !admin && more.length ? `<div class="more"><h2>More rebuilds</h2><div class="grid">${more.map((s) => siteTile(s, { member, saved, here })).join('')}</div></div>` : '';
@@ -809,7 +843,8 @@ const MCP_TOOLS = [
   ['search_sections', 'Find heroes, pricing tables, footers and more across every site.', 'Free'],
   ['get_section', 'See a section\'s screenshot and where it sits on its page.', 'Free'],
   ['list_site_files', 'See a site\'s source files before taking them.', 'Free'],
-  ['read_site_files', `Read a site's code. ${plural(SITE_COST, 'credit')} once, then open for ${OWN_DAYS} days.`, plural(SITE_COST, 'credit')],
+  ['get_section_code', `Take one section's code: its markup and the CSS it needs. Open for ${OWN_DAYS} days.`, plural(SECTION_COST, 'credit')],
+  ['read_site_files', `Read a whole site's code, every file. ${plural(SECTION_COST, 'credit')} per section, at most ${SITE_CAP}.`, `Up to ${SITE_CAP}`],
   ['get_credits', 'Check what is left this month.', 'Free'],
 ];
 
@@ -819,7 +854,7 @@ function agentDemo(shots = []) {
   const steps = [
     ['⌕', '<code>search_sections</code> type: pricing, category: AI', '<b>12 pricing sections</b> from AI sites.' + (pics ? `<span class="mc-shots">${pics}</span>` : '')],
     ['◫', '<code>get_section</code>', 'Three tiers, a yearly switch, the middle plan raised.'],
-    ['◇', `<code>read_site_files</code> · ${plural(SITE_COST, 'credit')}`, `Read <b>4 files</b> of its code. ${plural(PLANS.free.credits - SITE_COST, 'credit')} left.`],
+    ['◇', `<code>get_section_code</code> · ${plural(SECTION_COST, 'credit')}`, `Took the section's <b>markup and CSS</b>. ${plural(PLANS.free.credits - SECTION_COST, 'credit')} left.`],
     ['✓', 'Built', 'Your pricing section, in your styles, moving like the original.'],
   ];
   return `<div class="chat mc" data-reveal><div class="you">Build our pricing section the way the best AI sites do theirs.</div>
@@ -828,7 +863,7 @@ ${steps.map(([i, head, t]) => `<div class="bot"><i>${i}</i><div><span class="mc-
 
 export function mcpSection(shots = []) {
   return `<section class="rs mcs wrap" id="mcp"><div><h2 class="big" data-reveal>Give your agents<br>access to mori.</h2>
-<div class="rs-row" data-reveal><a class="btn dark" href="/mcp">Connect MCP ${I.arrow}</a><small>On every plan · search free, ${plural(SITE_COST, 'credit')} per site's code</small></div>
+<div class="rs-row" data-reveal><a class="btn dark" href="/mcp">Connect MCP ${I.arrow}</a><small>On every plan · search free, ${plural(SECTION_COST, 'credit')} per section's code</small></div>
 <div class="mc-agents" data-reveal>${AGENTS.map((a) => `<span title="${esc(a)}">${agentIcon(a)}</span>`).join('')}</div></div>
 ${agentDemo(shots)}</section>`;
 }
@@ -839,7 +874,7 @@ export function mcpPage({ member = null, shots = [] }) {
   const faq = [
     ['What is the mori MCP?', 'An MCP server: a standard way for coding agents to use outside tools. Once connected, your agent can search the mori library, look at sections and read a rebuild\'s code without you leaving the editor.'],
     ['Which agents work with it?', 'Any agent that connects to remote MCP servers with sign-in: Claude Code, Claude, Codex, Cursor, VS Code, Gemini CLI and more. The address is the same for all of them.'],
-    ['How are credits spent?', `Searching and looking at sections is free. The first time your agent reads a site's code it costs ${plural(SITE_COST, 'credit')}, the same as downloading it on mori, and that site stays open to you for ${OWN_DAYS} days. Every account gets ${plural(PLANS.free.credits, 'credit')} a month; <a href="/pricing">plans</a> give more.`],
+    ['How are credits spent?', `Searching and looking at sections is free. A section's code costs ${plural(SECTION_COST, 'credit')} and a whole site's ${plural(SECTION_COST, 'credit')} per section, at most ${SITE_CAP}, the same as on mori; what your agent takes stays open to you for ${OWN_DAYS} days. Every account gets ${plural(PLANS.free.credits, 'credit')} a month to try it; <a href="/pricing">plans</a> give more.`],
     ['Will my agent spend credits without asking?', 'The server tells agents to ask you before taking code you did not ask for, and every answer says how many credits are left. You can ask your agent for get_credits at any time.'],
     ['How do I disconnect it?', 'Remove mori from your agent\'s MCP settings. To end every connection at once, use Disconnect agents below while signed in.'],
     ['Can I use the code?', 'Rebuilds are for study and reference. The originals\' designs, images, fonts, text and logos belong to their owners: replace them with your own before you publish anything made from this code (<a href="/terms">terms</a>).'],
@@ -854,7 +889,7 @@ export function mcpPage({ member = null, shots = [] }) {
     body: `<section class="mh wrap"><div><h1 class="pr-h">The library,<br>inside your agent.</h1>
 <p class="sub">The mori MCP server lets your coding agent search every rebuilt site and section, see them, and read their code while it builds.</p>
 <div class="ctas"><a class="btn dark" href="#setup">Connect your agent</a><a class="btn" href="/pricing">See plans</a></div>
-<p class="mh-note">On every plan. Search is free; a site's code costs ${plural(SITE_COST, 'credit')}.</p></div>
+<p class="mh-note">On every plan. Search is free; a section's code costs ${plural(SECTION_COST, 'credit')}.</p></div>
 ${agentDemo(shots)}</section>
 <section class="mt wrap"><h2 class="big" data-reveal>What your agent can do</h2><div class="tools">${MCP_TOOLS.map(([name, text, tag]) => `<div data-reveal><code>${name}</code><p>${text}</p><em class="${tag === 'Free' ? 'free' : ''}">${tag}</em></div>`).join('')}</div></section>
 <section class="mt wrap"><h2 class="big" data-reveal>Ask for what you need.</h2><div class="asks">${['Find pricing sections from AI sites and build ours in the same layout.', 'Show me three SaaS heroes that animate on scroll.', 'Read how the Relay rebuild does its sticky header and do the same here.', 'Pull a footer with a newsletter form and fit it to our styles.', 'Which rebuilds have a bento grid? Show me the best one.', 'How many credits do I have left?'].map((q) => `<span data-reveal>${esc(q)}</span>`).join('')}</div></section>
@@ -875,7 +910,7 @@ export function consentPage({ member, client, fields, credits }) {
     member,
     signin: false,
     body: `<div class="signin"><div class="box consent">${APP_ICON}<h1>Connect ${esc(client.name)}?</h1>
-<p class="lede">It will be able to search mori and look at sections for you, and read a site's code, which spends your credits: ${plural(SITE_COST, 'credit')} per site. You have ${plural(credits.left, 'credit')} left.</p>
+<p class="lede">It will be able to search mori and look at sections for you, and take code, which spends your credits: ${plural(SECTION_COST, 'credit')} per section, at most ${SITE_CAP} for a whole site. You have ${plural(credits.left, 'credit')} left.</p>
 <ul><li>Signed in as <b>${esc(member.email || member.name)}</b></li><li>It returns to <b>${esc(host)}</b></li></ul>
 <form method="post" action="/oauth/authorize">${Object.entries(fields).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join('')}
 <button class="btn dark" name="decision" value="allow">Allow</button><button class="btn line" name="decision" value="deny">Cancel</button></form>
