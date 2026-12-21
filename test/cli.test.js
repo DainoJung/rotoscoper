@@ -44,9 +44,11 @@ test('assets are downloaded at the largest size offered, with fonts, and mapped 
       { cwd: work }, (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr })));
     assert.strictEqual(r.status, 0, r.stderr);
     const manifest = JSON.parse(fs.readFileSync(path.join(work, 'spec/assets.json'), 'utf8'));
-    assert.deepStrictEqual(manifest.images.map((im) => [im.href, im.natural, im.uses[0].rendered, im.uses[0].fit]), [['/assets/images/photo-large.svg', [1600, 800], [400, 200], 'cover']]);
-    assert.deepStrictEqual(manifest.fonts.map((f) => [f.href, f.family, f.weight]), [['/assets/fonts/inter.woff2', 'Fixture Sans', '400']]);
-    assert.ok(fs.statSync(path.join(work, 'public/assets/fonts/inter.woff2')).size > 1000);
+    assert.deepStrictEqual(manifest.images.map((im) => [im.natural, im.uses[0].rendered, im.uses[0].fit]), [[[1600, 800], [400, 200], 'cover']]);
+    assert.match(manifest.images[0].href, /^\/assets\/images\/photo-large-[0-9a-f]{8}\.svg$/);
+    assert.deepStrictEqual(manifest.fonts.map((f) => [f.family, f.weight]), [['Fixture Sans', '400']]);
+    assert.match(manifest.fonts[0].href, /^\/assets\/fonts\/inter-[0-9a-f]{8}\.woff2$/);
+    assert.ok(fs.statSync(path.join(work, 'public', manifest.fonts[0].href)).size > 1000);
     assert.match(r.stdout, /images {2}1 .*\nfonts {3}1 .*Fixture Sans/);
   } finally {
     server.close();
