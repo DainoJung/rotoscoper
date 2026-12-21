@@ -1,6 +1,6 @@
 import { CATEGORIES, CATEGORY_NAMES, KINDS, namesOf, KIND_NAMES, LIMITS, categoriesMatching, categoryFor, discoverHref, discoverQuery, kindFor, kindsMatching, Refused, cleanManifest, cleanFiles, contentType, cookieOf, domainOf, keyOf, parseRange, randomHex, safeNext, sameText, sandboxLabel, sandboxUrl, sha256, underSandbox } from './rules.js';
 import { GOOGLE_MAIL, allowCode, at, deleteMember, emailOf, finishSignIn, memberOf, readyProviders, savedOf, signOut, startSignIn, toggleSave } from './members.js';
-import { setBrandfetch, homePage, discoverPage, sitePage, adminPage, loginPage, messagePage, signinPage, savedPage, privacyPage, termsPage } from './pages.js';
+import { setBrandfetch, homePage, pricingPage, discoverPage, sitePage, adminPage, loginPage, messagePage, signinPage, savedPage, privacyPage, termsPage } from './pages.js';
 
 const DAY = 24 * 3600 * 1000;
 const PER_PAGE = 24;
@@ -544,6 +544,7 @@ async function route(req, env) {
     const { sample } = await overview(env, { sites: 24, sample: 24 });
     return html(signinPage({ providers: readyProviders(env), next, failed: url.searchParams.has('failed'), shots: sample, login: url.searchParams.get('mode') === 'login' }), 200, { 'cache-control': 'no-store' });
   }
+  if (parts[0] === 'pricing' && parts.length === 1) return html(pricingPage({ member }));
   if (parts[0] === 'privacy' && parts.length === 1) return html(privacyPage({ member }));
   if (parts[0] === 'terms' && parts.length === 1) return html(termsPage({ member }));
   if (parts[0] === 'saved' && parts.length === 1) {

@@ -300,6 +300,31 @@ body.locked{overflow:hidden}
 .proof small{display:block;margin-top:22px;color:var(--soft);font-size:14px}.proof small a{text-decoration:underline;text-underline-offset:2px}
 .nums{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:48px}
 .nums div{padding:22px;border-radius:20px;background:var(--panel);text-align:left}.nums b{display:block;font-size:34px;letter-spacing:-.04em}.nums span{color:var(--soft);font-size:14px}
+.pr{padding:150px 0 0;text-align:center}
+.pr-h{font-size:clamp(46px,6.6vw,88px);line-height:1.02;letter-spacing:-.045em;font-weight:700;margin:0}
+.pr .sub{margin:24px auto 0}
+.pr-bill{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:40px}.pr-bill>span{font-size:14px;font-weight:600;color:var(--ok)}
+.plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:48px;text-align:left}
+.plan{display:flex;flex-direction:column;padding:28px;border-radius:24px;background:var(--sunk)}
+.plan.hot{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line),var(--shadow)}
+.plan-top h3{display:flex;align-items:center;gap:10px;margin:0;font-size:22px;letter-spacing:-.02em}.plan-top h3 i{font-style:normal;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--accent);color:var(--on)}
+.plan-top p{margin:6px 0 0;color:var(--soft);font-size:15px}
+.plan-price{display:flex;align-items:flex-end;gap:10px;margin:28px 0 22px}.plan-price b{font-size:46px;line-height:1;letter-spacing:-.04em}
+.plan-price span{font-size:14px;color:var(--soft);line-height:1.3}.plan-price small{display:block;font-size:13px;color:var(--faint)}
+.plan .btn{width:100%}.plan .btn[disabled]{cursor:default;opacity:.55}.plan .btn.dark[disabled]{opacity:.85}
+.plan h4{margin:28px 0 0;font-size:14px;font-weight:600}
+.plan ul{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:12px}.plan li{display:flex;align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}
+.plan li svg{flex:none;width:18px;height:18px;margin-top:1px;color:var(--ink)}.plan li em{margin-left:auto;font-style:normal;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--sunk2);color:var(--soft);white-space:nowrap}
+.plan:not(.hot) li em{background:var(--panel)}
+.pr-note{margin:24px 0 0;font-size:14px;color:var(--faint)}
+.pr-faq{max-width:820px;padding-top:176px}.pr-faq .big{text-align:center;margin-bottom:48px}
+.faq details{border-bottom:1px solid var(--line)}.faq details:first-child{border-top:1px solid var(--line)}
+.faq summary{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 0;font-size:18px;font-weight:600;letter-spacing:-.01em;cursor:pointer;list-style:none}.faq summary::-webkit-details-marker{display:none}
+.faq .pm{position:relative;flex:none;width:14px;height:14px}.faq .pm::before,.faq .pm::after{content:'';position:absolute;left:0;top:6px;width:14px;height:2px;border-radius:2px;background:currentColor;transition:transform .25s var(--ease)}.faq .pm::after{transform:rotate(90deg)}.faq details[open] .pm::after{transform:none}
+.faq p{margin:0;padding:0 0 22px;color:var(--soft);font-size:16px;line-height:1.55}
+.pr~.end .ctas{margin-top:40px}
+@media (max-width:1023px){.plans{grid-template-columns:1fr;max-width:520px;margin-left:auto;margin-right:auto}}
+@media (max-width:640px){.pr{padding-top:110px}.pr-faq{padding-top:120px}}
 .end{padding:200px 0;text-align:center}
 .end h2{font-size:clamp(46px,6vw,80px);line-height:1;letter-spacing:-.05em;font-weight:700;margin:0}
 .end p{color:var(--soft);font-size:18px;margin:28px auto 44px;max-width:560px}
@@ -494,6 +519,16 @@ export const JS = `<script>
     if (document.fonts) document.fonts.ready.then(() => place(true));
   });
   segs();
+
+  // pricing: yearly or monthly prices
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-bill]');
+    if (!b) return;
+    const k = b.dataset.bill;
+    $$('[data-bill]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+    const seg = b.closest('.seg'); if (seg && seg._place) seg._place();
+    $$('[data-yearly]').forEach((el) => { el.textContent = el.dataset[k]; });
+  });
 
   // copy buttons
   document.addEventListener('click', async (e) => {

@@ -1,5 +1,6 @@
 import { CATEGORIES, CATEGORY_NAMES, FREE_SECTIONS, KINDS, KIND_NAMES, SORTS, discoverHref, esc } from './rules.js';
 import { CSS, JS } from './ui.js';
+import { CODE_SITES_PER_DAY } from './members.js';
 
 const LOGO = '<svg viewBox="0 0 64 64" width="28" height="28" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12.25" cy="45" r="6.6" opacity=".16"/><circle cx="27.25" cy="33" r="6.6" opacity=".3"/><circle cx="38.75" cy="25.5" r="6.6" opacity=".48"/><circle cx="46.75" cy="21" r="6.6" opacity=".72"/></g><circle cx="51.75" cy="19" r="7.5" fill="currentColor"/></svg>';
 
@@ -118,9 +119,9 @@ function header({ chrome, tab, member, here, admin, q, view, signin }) {
     : signin === false ? '' : `<a class="hd-link" href="${signinHref(here).replace('?', '?mode=login&amp;')}">Log in</a><a class="btn dark small" href="${signinHref(here)}">Sign up</a>`;
   if (chrome === 'home') {
     return `<header class="hd home"><div class="hd-in"><a class="brand" href="/">${LOGO}mori</a>
-<nav class="hd-nav">${nav('/discover', 'Discover', 'discover')}${nav('/discover?view=sections', 'Sections', 'sections')}${nav('/#rotoscoper', 'rotoscoper', 'rotoscoper')}</nav>
+<nav class="hd-nav">${nav('/#rotoscoper', 'rotoscoper', 'rotoscoper')}${nav('/pricing', 'Pricing', 'pricing')}</nav>
 <div class="hd-right"><button type="button" class="ib q" data-search aria-label="Search">${I.search}</button><a class="hd-icon" href="${GITHUB}" aria-label="rotoscoper on GitHub">${I.github}</a><span class="hd-sep"></span>${member ? who : `<a class="hd-link" href="/signin?mode=login&amp;next=/discover">Log in</a><a class="btn dark small join" href="/signin?next=/discover">Join for free</a>`}<button type="button" class="hd-burger" aria-label="Menu" aria-expanded="false" aria-controls="mnav"><span class="burger"><i></i><i></i></span></button></div></div></header>
-<div class="mnav" id="mnav" hidden><nav class="mnav-links">${[['/discover', 'Discover'], ['/discover?view=sections', 'Sections'], ['/#rotoscoper', 'rotoscoper'], [GITHUB, 'GitHub'], ...(member ? [['/saved', 'Saved']] : [])].map(([h, n], i) => `<a href="${h}" style="--i:${i}">${n}${I.right}</a>`).join('')}</nav>
+<div class="mnav" id="mnav" hidden><nav class="mnav-links">${[['/discover', 'Browse the library'], ['/#rotoscoper', 'rotoscoper'], ['/pricing', 'Pricing'], [GITHUB, 'GitHub'], ...(member ? [['/saved', 'Saved']] : [])].map(([h, n], i) => `<a href="${h}" style="--i:${i}">${n}${I.right}</a>`).join('')}</nav>
 <div class="mnav-acts">${member ? '<form method="post" action="/signout"><button class="btn line">Sign out</button></form>' : '<a class="btn dark" href="/signin?next=/discover">Join for free</a><a class="btn line" href="/signin?mode=login&amp;next=/discover">Log in</a>'}</div></div>`;
   }
   return `<header class="hd"><div class="hd-in"><a class="brand" href="/">${LOGO}mori</a>
@@ -135,7 +136,7 @@ const SEARCH_DIALOG = `<div class="sd" hidden role="dialog" aria-modal="true" ar
 
 const smallFooter = () => `<footer class="foot"><a href="/discover">Discover</a><a href="/#rotoscoper">rotoscoper</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="${GITHUB}">rotoscoper on GitHub</a><span>mori.now</span></footer>`;
 
-const bigFooter = () => `<footer class="bigfoot"><nav><a href="/discover">Discover</a><a href="/discover?view=sections">Sections</a><a href="/#rotoscoper">rotoscoper</a><a href="${GITHUB}">GitHub</a><a href="https://www.npmjs.com/package/rotoscoper">npm</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><span>rotoscoper by mori · MIT licensed</span></nav><span class="word" aria-hidden="true">mori</span></footer>`;
+const bigFooter = () => `<footer class="bigfoot"><nav><a href="/discover">Discover</a><a href="/discover?view=sections">Sections</a><a href="/#rotoscoper">rotoscoper</a><a href="/pricing">Pricing</a><a href="${GITHUB}">GitHub</a><a href="https://www.npmjs.com/package/rotoscoper">npm</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><span>rotoscoper by mori · MIT licensed</span></nav><span class="word" aria-hidden="true">mori</span></footer>`;
 
 export function layout({ title, body, tab = null, head = '', admin = false, member = null, here = '/', chrome = 'app', main = 'page', q = '', view = 'sites', signin = true, description = '', bare = false }) {
   const desc = description || 'rotoscoper is an agent skill that rebuilds a website from its link and measures it against the original. mori is the library of those rebuilds, running live, section by section, with their code.';
@@ -342,6 +343,53 @@ export function termsPage({ member }) {
 <h2>Accounts</h2><p>Signing in is free, and you can delete your account at any time from the Saved page. What the gallery keeps is on the <a href="/privacy">privacy</a> page.</p>
 <h2>No warranty</h2><p>The gallery and everything in it come as they are, with no warranty, and the gallery is not liable for how anyone uses them.</p>
 <p>Questions go to <a href="${GITHUB}/issues">rotoscoper's issues on GitHub</a>.</p></div>`,
+  });
+}
+
+// Pricing. Free is what runs today; Pro and Team are announced, without checkout, so their buttons wait.
+// Prices are placeholders until they are decided: change them here.
+const PLANS = [
+  { name: 'Free', for: 'For browsing and learning', yearly: 0, monthly: 0, unit: 'forever', cta: 'join',
+    head: '', list: ['Every site and section in the library', 'Live view at desktop, tablet and phone', 'Save sites and sections', `The code of ${CODE_SITES_PER_DAY} sites a day`, ['rotoscoper skill, free and open source', '']] },
+  { name: 'Pro', for: 'For people who build with agents', yearly: 9, monthly: 12, unit: 'per month', tag: 'Popular',
+    head: 'Everything in Free, plus', list: ['Code of every site, no daily limit', ['mori MCP for your agents', 'Soon'], ['Collections to sort what you save', 'Soon'], ['Early access to new rebuilds', 'Soon']] },
+  { name: 'Team', for: 'For teams and studios', yearly: 15, monthly: 20, unit: 'per member/month',
+    head: 'Everything in Pro, plus', list: ['Invite teammates', ['Shared collections and notes', 'Soon'], ['One bill for the team', 'Soon'], ['Priority support', '']] },
+];
+const PRICE_FAQ = [
+  ['Is mori free?', `Yes. Browsing, the live views, saving and the code of ${CODE_SITES_PER_DAY} sites a day are free, and stay free. Pro and Team add more for people who use mori every day.`],
+  ['When do Pro and Team open?', 'Soon. Until then everything that runs today is on the free plan, and nothing is charged.'],
+  ['Is rotoscoper free?', 'Yes. rotoscoper is MIT licensed and runs inside your own coding agent, so the model it uses is billed by your agent, not by mori.'],
+  ['What is the mori MCP?', 'A way for your coding agent to search the library and pull a section\'s code while it builds, without leaving the editor. It comes with Pro.'],
+  ['Can I share a rebuild on the free plan?', 'Yes. Anyone can send a rebuild with <code>roto share</code>; it goes public once it is reviewed.'],
+];
+
+export function pricingPage({ member = null }) {
+  const price = (p, k) => (p[k] ? `$${p[k]}` : '$0');
+  const item = (x) => {
+    const [text, tag] = Array.isArray(x) ? x : [x, ''];
+    return `<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg><span>${text}</span>${tag ? `<em>${tag}</em>` : ''}</li>`;
+  };
+  const cta = (p) => (p.cta === 'join'
+    ? (member ? '<a class="btn line" href="/discover">Browse the library</a>' : '<a class="btn line" href="/signin?next=/discover">Join for free</a>')
+    : `<button type="button" class="btn${p.tag ? ' dark' : ' line'}" disabled>Coming soon</button>`);
+  const cards = PLANS.map((p) => `<div class="plan${p.tag ? ' hot' : ''}" data-reveal><div class="plan-top"><h3>${p.name}${p.tag ? `<i>${p.tag}</i>` : ''}</h3><p>${p.for}</p></div>
+<div class="plan-price"><b data-yearly="${price(p, 'yearly')}" data-monthly="${price(p, 'monthly')}">${price(p, 'yearly')}</b><span>${p.unit}${p.yearly ? '<small data-yearly="billed yearly" data-monthly="billed monthly">billed yearly</small>' : ''}</span></div>
+${cta(p)}${p.head ? `<h4>${p.head}</h4>` : ''}<ul>${p.list.map(item).join('')}</ul></div>`).join('');
+  return layout({
+    title: 'Pricing · mori',
+    chrome: 'home',
+    member,
+    here: '/pricing',
+    tab: 'pricing',
+    description: 'mori is free to browse, with the code of every rebuild. Pro and Team add more for people who build with agents every day.',
+    body: `<section class="pr wrap"><h1 class="pr-h">Build like<br>the original.</h1>
+<p class="sub">Free to browse and to take the code. Pro and Team are on the way.</p>
+<div class="pr-bill" role="group" aria-label="Billing"><div class="seg"><button type="button" class="on" data-bill="yearly" aria-pressed="true">Yearly</button><button type="button" data-bill="monthly" aria-pressed="false">Monthly</button></div><span>Save 25% yearly</span></div>
+<div class="plans">${cards}</div>
+<p class="pr-note">Prices in US dollars. Pro and Team open soon: nothing is charged today.</p></section>
+<section class="pr-faq wrap"><h2 class="big" data-reveal>Questions</h2><div class="faq">${PRICE_FAQ.map(([q, a]) => `<details data-reveal><summary>${q}<i class="pm" aria-hidden="true"></i></summary><p>${a}</p></details>`).join('')}</div></section>
+<section class="end wrap"><h2 data-reveal>See how it moves.<br>Then build it.</h2><div class="ctas"><a class="btn dark" href="/discover">Browse the library ${I.arrow}</a></div></section>`,
   });
 }
 
