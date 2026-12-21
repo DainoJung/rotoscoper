@@ -224,8 +224,8 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     const member = await signInWith('github');
     assert.strictEqual(oauth.seen.find((r) => r.path === '/github.com/login/oauth/access_token').body.get('client_secret'), 'gh-secret');
     const before = await (await call(`/s/${id}`, { headers: member })).text();
-    assert.ok(!before.includes('" data-locked>') && !before.includes('data-source=') && before.includes(`data-take="${id}" data-section="-1"`) && before.includes(`data-take="${id}" data-section="0"`) && before.includes('3 left'), 'the code waits to be taken for credits');
-    assert.ok(!before.includes(`data-section="1"`), 'a section shared without its own code has no button');
+    assert.ok(!before.includes('" data-locked>') && !before.includes('data-source=') && before.includes(`data-take="${id}" data-section="-1"`) && before.includes(`data-code-view="0"`) && before.includes(`data-code="/f/${id}/section-0.html"`) && before.includes('data-section="IDX"') && before.includes('3 left'), 'the code waits to be taken for credits');
+    assert.ok(!before.includes(`data-code-view="1"`), 'a section shared without its own code has no button');
     assert.strictEqual((await call(`/f/${id}/code.json`, { headers: member })).status, 402);
     assert.strictEqual((await call(`/f/${id}/section-0.html`, { headers: member })).status, 402);
     assert.strictEqual((await call(`/f/${id}/code.tar.gz`, { headers: member })).headers.get('location'), `/s/${id}#code`);
@@ -234,6 +234,7 @@ test('a share is uploaded, stays hidden until approved, then shows whole and by 
     assert.strictEqual((await take(1)).status, 404);
     assert.deepStrictEqual(await (await take(0)).json(), { ok: true, charged: 1, cost: 1, left: 2 });
     assert.deepStrictEqual(await (await take(0)).json(), { ok: true, charged: 0, cost: 1, left: 2 }, 'taking it again within 30 days is free');
+    assert.ok((await (await call(`/s/${id}`, { headers: member })).text()).includes(' data-code-open'), 'a taken section opens in the viewer');
     const sectionCode = await call(`/f/${id}/section-0.html`, { headers: member });
     assert.strictEqual(await sectionCode.text(), '<p>the hero</p>');
     assert.match(sectionCode.headers.get('content-type'), /^text\/plain/, 'shared markup is never served as a page');

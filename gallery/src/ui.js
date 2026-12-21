@@ -445,6 +445,13 @@ html.js [data-reveal].in{opacity:1;transform:none}
 .vw-acts{display:flex;gap:8px;align-items:center;margin-left:auto}.vw-acts .ib{color:#fff;background:rgba(255,255,255,.1)}.vw-acts .ib:hover{background:rgba(255,255,255,.18)}
 .vw-stage{flex:1;min-height:0;display:flex;align-items:flex-start;justify-content:center;overflow:auto;border-radius:18px}
 .vw-stage .window{width:100%;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.vw-mode{background:rgba(255,255,255,.1)}.vw-mode button{color:#bdbdb9}.vw-mode .on{color:#111}.vw-mode .seg-pill{background:#fff}.vw-mode[hidden]{display:none}
+.vw-code{width:100%;max-width:1100px;height:100%;display:flex;flex-direction:column;border-radius:18px;overflow:hidden;background:#0e0e0e;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.vw-code-bar{display:flex;align-items:center;gap:8px;padding:10px 12px 10px 18px;border-bottom:1px solid #222;color:#a9a9a6;font-size:13px}.vw-code-bar span{margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vw-code-bar .btn{background:rgba(255,255,255,.1);color:#fff}.vw-code-bar .btn:hover{background:rgba(255,255,255,.18)}
+.vw-code .source{flex:1;min-height:0;border-radius:0;white-space:pre-wrap;word-break:break-word}
+.vw-gate{width:100%;max-width:560px;margin:auto;padding:40px;border-radius:24px;background:var(--panel);color:var(--ink);text-align:center}.vw-gate h3{margin:0 0 10px;font-size:24px;letter-spacing:-.02em}.vw-gate p{margin:0 0 22px;color:var(--soft);line-height:1.5}.vw-gate .hint{margin:14px 0 0;font-size:13px}
+.vw-stage:has(.vw-gate){align-items:center}
 .vw-nav{position:fixed;top:50%;width:48px;height:48px;margin-top:-24px;border-radius:50%;border:0;display:grid;place-items:center;background:rgba(255,255,255,.12);color:#fff;cursor:pointer;transition:background .15s}
 .vw-nav:hover{background:rgba(255,255,255,.22)}.vw-nav svg{width:20px;height:20px}.vw-nav.prev{left:24px}.vw-nav.next{right:24px}.vw-nav[disabled]{opacity:.3;cursor:default}
 .code{display:grid;grid-template-columns:280px minmax(0,1fr);border-radius:20px;overflow:hidden;height:72vh;background:var(--sunk)}

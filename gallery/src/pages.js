@@ -613,7 +613,36 @@ const VIEW_JS = `<script>
     });
     return () => { clearTimeout(ready); removeEventListener('resize', layout); removeEventListener('message', placed); frame.remove(); };
   };
-  const view = (i) => {
+  // a section's own code, shown in the viewer: the file when it is open to you, otherwise what taking it costs
+  const codeText = new Map();
+  const kb = (n) => (n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' bytes');
+  const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const showCode = (sec, i) => {
+    const stage = vwr.querySelector('.vw-stage');
+    if (!sec.hasAttribute('data-code-open')) {
+      stage.innerHTML = root.querySelector('template.code-gate').innerHTML.replace('NEXT', encodeURIComponent(location.pathname + '#section-' + i + '-code')).replace('IDX', i).replace('SIZE', kb(+sec.dataset.codeSize || 0));
+      return;
+    }
+    const name = sec.dataset.code.split('/').pop();
+    stage.innerHTML = '<div class="vw-code"><div class="vw-code-bar"><span>' + esc(name) + ' · ' + kb(+sec.dataset.codeSize || 0) + ' · markup and CSS</span><button type="button" class="btn small" data-copy-code>Copy</button><a class="btn small" href="' + sec.dataset.code + '" download="' + esc(name) + '">Download</a></div><pre class="source">Loading…</pre></div>';
+    const out = stage.querySelector('pre');
+    const fill = (t) => { out.textContent = t; };
+    if (codeText.has(i)) return fill(codeText.get(i));
+    fetch(sec.dataset.code).then((r) => (r.ok ? r.text() : Promise.reject(r.status))).then((t) => { codeText.set(i, t); if (at === i) fill(t); }).catch(() => fill('The code could not be loaded: try again.'));
+  };
+  const setMode = (sec, i, mode) => {
+    const seg = vwr.querySelector('.vw-mode');
+    seg.hidden = !sec.dataset.code;
+    seg.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+    if (seg._place) seg._place(true);
+    if (mode === 'code') {
+      if (close) close();
+      close = null;
+      showCode(sec, i);
+    }
+    history.replaceState(null, '', '#section-' + i + (mode === 'code' ? '-code' : ''));
+  };
+  const view = (i, mode) => {
     const sec = secs[i];
     if (!sec || !vwr) return;
     if (close) close();
@@ -637,7 +666,7 @@ const VIEW_JS = `<script>
     vwr.querySelector('.vw-nav.next').disabled = !secs.slice(i + 1).some((s) => !s.hidden);
     vwr.hidden = false;
     document.body.classList.add('locked');
-    history.replaceState(null, '', '#section-' + i);
+    setMode(sec, i, mode === 'code' && sec.dataset.code ? 'code' : 'preview');
   };
   const step = (d) => { for (let i = at + d; i >= 0 && i < secs.length; i += d) if (!secs[i].hidden) return view(i); };
   const shut = () => {
@@ -653,6 +682,17 @@ const VIEW_JS = `<script>
     vwr.querySelector('.vw-x').addEventListener('click', shut);
     vwr.querySelector('.vw-nav.prev').addEventListener('click', () => step(-1));
     vwr.querySelector('.vw-nav.next').addEventListener('click', () => step(1));
+    vwr.querySelector('.vw-mode').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-mode]');
+      if (!b || b.classList.contains('on')) return;
+      if (b.dataset.mode === 'code') setMode(secs[at], at, 'code'); else view(at);
+    });
+    vwr.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-copy-code]');
+      if (!b || !codeText.has(at)) return;
+      navigator.clipboard.writeText(codeText.get(at)).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); });
+    });
+    secs.forEach((s, i) => { const b = s.querySelector('[data-code-view]'); if (b) b.addEventListener('click', () => view(i, 'code')); });
     addEventListener('keydown', (e) => {
       if (vwr.hidden) return;
       if (e.key === 'Escape') shut();
@@ -661,12 +701,12 @@ const VIEW_JS = `<script>
     });
   }
 
-  const hash = location.hash.match(/^#section-([0-9]+)$/);
+  const hash = location.hash.match(/^#section-([0-9]+)(-code)?$/);
   if (location.hash === '#live' || location.hash === '#preview') show('live');
   else if (location.hash === '#code') show('code');
   else if (location.hash === '#sections' || hash) show('sections');
   else show(first);
-  if (hash) view(+hash[1]);
+  if (hash) view(+hash[1], hash[2] ? 'code' : 'preview');
 
   // taking the code spends a credit, then the page opens on its code
   document.addEventListener('click', (e) => {
@@ -674,7 +714,16 @@ const VIEW_JS = `<script>
     if (!b || b.disabled) return;
     b.disabled = true;
     fetch('/api/take', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ share: b.dataset.take, section: +(b.dataset.section || -1) }) }).then((r) => {
-      if (r.ok) { location.hash = +(b.dataset.section || -1) >= 0 ? '#sections' : '#code'; location.reload(); return; }
+      const i = +(b.dataset.section || -1);
+      if (r.ok && i >= 0 && secs[i]) {
+        secs[i].setAttribute('data-code-open', '');
+        const card = secs[i].querySelector('[data-code-view]');
+        if (card) { card.classList.add('on'); card.lastChild.textContent = 'Code'; }
+        r.json().then((d) => { document.querySelectorAll('[data-take-note]').forEach((n) => { n.textContent = 'You have ' + d.left + ' credit' + (d.left === 1 ? '' : 's') + ' left.'; }); });
+        if (at === i && !vwr.hidden) showCode(secs[i], i);
+        return;
+      }
+      if (r.ok) { location.hash = '#code'; location.reload(); return; }
       b.disabled = false;
       const note = document.querySelector('[data-take-note]');
       const msg = r.status === 402 ? 'You have no credits left this month. <a href="/pricing">Get more</a>' : 'That did not work: try again.';
@@ -716,16 +765,15 @@ export function sitePage(share, { files, admin = false, live = null, flash = '',
   const open = admin || Boolean(member);
   const cat = share.category || 'other';
   const kindPick = (i) => `<select name="kind-${i}" form="kinds" aria-label="Section type">${KINDS.map(([k, name]) => `<option value="${k}"${k === kinds[i] ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>`;
-  const secCode = (s, i) => {
-    if (!s.code || admin) return s.code && admin ? `<a class="sc" href="${files}/${s.code}" target="_blank">${I.code || ''}Code</a>` : '';
-    if (took.site || took.sections.has(i)) return `<a class="sc on" href="${files}/${s.code}" download="${esc(share.domain)}-section-${i + 1}.html">${I.down}Code</a>`;
-    if (!member) return `<a class="sc" href="${signinHref(`${here}#section-${i}`)}">Code · ${plural(SECTION_COST, 'credit')}</a>`;
-    return `<button type="button" class="sc" data-take="${share.id}" data-section="${i}">Code · ${plural(SECTION_COST, 'credit')}</button>`;
-  };
+  // A section's own code: open to admins and to whoever took it or the whole site; the rest see what it costs.
+  const isOpen = (i) => admin || took.site || took.sections.has(i);
+  const sizeOf = (name) => (share.files.find((f) => f.name === name) || {}).size || 0;
+  const secCode = (s, i) => (s.code ? `<button type="button" class="sc${isOpen(i) ? ' on' : ''}" data-code-view="${i}">${I.code}${isOpen(i) ? 'Code' : `Code · ${plural(SECTION_COST, 'credit')}`}</button>` : '');
+  const secAttrs = (s, i) => (s.code ? ` data-code="${files}/${s.code}" data-code-size="${sizeOf(s.code)}"${isOpen(i) ? ' data-code-open' : ''}` : '');
   const sections = m.sections.map((s, i) => {
     const locked = !open && i >= FREE_SECTIONS;
     const kind = kinds[i] || 'other';
-    return `<div class="sec" id="section-${i}" data-y="${s.y}" data-h="${s.h}" data-kind="${kind}" data-name="${esc(s.name)}" data-sub="${esc(KIND_NAMES[kind])} · section ${i + 1} of ${m.sections.length}" data-shot="${files}/${s.shot}"${locked ? ' data-locked' : ''}>
+    return `<div class="sec" id="section-${i}" data-y="${s.y}" data-h="${s.h}" data-kind="${kind}" data-name="${esc(s.name)}" data-sub="${esc(KIND_NAMES[kind])} · section ${i + 1} of ${m.sections.length}" data-shot="${files}/${s.shot}"${secAttrs(s, i)}${locked ? ' data-locked' : ''}>
 <button type="button" class="shot" aria-label="Open ${esc(s.name)}"><img src="${files}/${s.shot}" alt="${esc(s.name)}" loading="lazy"><span class="badge">${esc(KIND_NAMES[kind])}</span>${locked ? `<span class="lockb">${I.lock} Sign in to see it running</span>` : ''}</button>
 ${admin ? '' : saveButton({ member, saved, share: share.id, section: i, here })}
 <div class="label"><b>${esc(s.name)}</b><span>${i + 1} of ${m.sections.length}</span>${secCode(s, i)}</div>${admin ? `<div class="label">${kindPick(i)}</div>` : ''}</div>`;
@@ -755,7 +803,10 @@ ${share.status !== 'rejected' ? '<button class="btn small" name="action" value="
     : `<div class="codegate"><div><h2>Read the code</h2><p>Sign in free to read all ${fileCount} of this rebuild here and download them. Every account gets ${plural(PLANS.free.credits, 'credit')} a month.</p><a class="btn dark" href="${signinHref(here)}">Sign in</a></div></div>`;
   const report = admin ? '' : `<details class="more-menu"><summary aria-label="More">${I.more}</summary><div class="menu">${live ? `<a href="${esc(live)}" target="_blank" rel="noopener">${I.out}Open it full screen</a>` : ''}<a href="${esc(m.original)}" target="_blank" rel="noopener nofollow">${I.out}Visit the original</a><a href="#report" onclick="document.getElementById('report').open=true">${I.flag}Report this page</a></div></details>`;
   const moreHtml = !admin && more.length ? `<div class="more"><h2>More rebuilds</h2><div class="grid">${more.map((s) => siteTile(s, { member, saved, here })).join('')}</div></div>` : '';
-  const gate = `<template class="gate"><div class="gate"><div><p>Sign in free to see all ${m.sections.length} sections running.</p><a class="btn dark" href="/signin?next=NEXT">Sign in</a></div></div></template>`;
+  const codeGateSection = !member
+    ? `<div class="vw-gate"><div><h3>This section's code</h3><p>Its markup and only the CSS it needs, in one file you can paste into your page. Sign in free: every account gets ${plural(PLANS.free.credits, 'credit')} a month to try it.</p><a class="btn dark" href="/signin?next=NEXT">Sign in</a></div></div>`
+    : `<div class="vw-gate"><div><h3>Take this section's code</h3><p>Its markup and only the CSS it needs, in one file (SIZE). Yours to read, copy and download for ${OWN_DAYS} days.</p><button type="button" class="btn dark" data-take="${share.id}" data-section="IDX">Take it · ${plural(SECTION_COST, 'credit')}</button><p class="hint" data-take-note>${left ? `You have ${plural(left, 'credit')} left.` : 'You have no credits left this month. <a href="/pricing">Get more</a>'}</p></div></div>`;
+  const gate = `<template class="code-gate">${codeGateSection}</template><template class="gate"><div class="gate"><div><p>Sign in free to see all ${m.sections.length} sections running.</p><a class="btn dark" href="/signin?next=NEXT">Sign in</a></div></div></template>`;
   return layout({
     title: `${m.name ? `${m.name} (${share.domain})` : share.domain} · mori`,
     admin,
@@ -776,7 +827,7 @@ ${live ? typePick.replace('data-for="sections"', 'data-for="sections" hidden') :
 <div data-pane="sections"${live ? ' hidden' : ''}>${kindForm}<div class="secs">${sections}</div></div>
 <div data-pane="code" hidden>${has ? '<div class="code"><div class="files"></div><pre class="source">Loading…</pre></div>' : codeGate}</div>
 ${gate}</div>${moreHtml}
-<div class="vw" hidden role="dialog" aria-modal="true" aria-label="Section"><div class="vw-back"></div><div class="vw-panel"><div class="vw-top"><div><b class="vw-name"></b><span class="vw-sub"></span></div><div class="vw-acts"><span class="vw-save"></span><button type="button" class="ib vw-x" aria-label="Close">${I.x}</button></div></div><div class="vw-stage"></div></div>
+<div class="vw" hidden role="dialog" aria-modal="true" aria-label="Section"><div class="vw-back"></div><div class="vw-panel"><div class="vw-top"><div><b class="vw-name"></b><span class="vw-sub"></span></div><div class="vw-acts"><div class="seg vw-mode" hidden><button type="button" class="on" data-mode="preview">Preview</button><button type="button" data-mode="code">Code</button></div><span class="vw-save"></span><button type="button" class="ib vw-x" aria-label="Close">${I.x}</button></div></div><div class="vw-stage"></div></div>
 <button type="button" class="vw-nav prev" aria-label="Previous section">${I.left}</button><button type="button" class="vw-nav next" aria-label="Next section">${I.right}</button></div>
 <div class="note">This is a rebuild of ${esc(share.domain)}, made with rotoscoper and shared by the person who made it, for study and reference. The original's design, images, fonts, text and logos belong to their owners: replace them with your own before you publish anything made from this code (<a href="/terms">terms</a>). Forms and anything that needs a server do not work in the live view.
 ${admin ? '' : `<details id="report"><summary>Report this page or ask for it to be taken down (it is hidden at once)</summary><form method="post" action="/api/reports"><input type="hidden" name="id" value="${share.id}"><textarea name="reason" maxlength="2000" required placeholder="What is wrong, and who you are if you own the original"></textarea><br><button class="btn small">Send</button></form></details>`}</div>${VIEW_JS}`,
