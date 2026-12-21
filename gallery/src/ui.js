@@ -98,6 +98,7 @@ kbd{font-size:11px;border:1px solid var(--line);border-radius:6px;padding:2px 6p
 .menu .who{padding:10px 12px;font-size:13px;color:var(--soft);border-bottom:1px solid var(--line);margin-bottom:6px;overflow:hidden;text-overflow:ellipsis}.menu .who b{display:block;color:var(--ink);font-size:14px}
 .menu a,.menu button{display:flex;width:100%;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;border:0;background:none;font-size:14px;text-align:left;cursor:pointer}
 .menu a:hover,.menu button:hover{background:var(--hover)}.menu form{margin:0}
+.menu svg{width:18px;height:18px;flex:none}
 @keyframes pop{from{opacity:0;transform:translateY(-4px) scale(.97)}to{opacity:1;transform:none}}
 
 /* buttons */
@@ -294,13 +295,7 @@ body.locked{overflow:hidden}
 .chat .bot code{font-size:12.5px}.chat .bot b{font-weight:650}
 .chat small{align-self:center;color:var(--faint);font-size:12px;margin-top:6px}
 .band{margin-top:176px;padding:144px 0 160px;background:var(--sunk);border-radius:36px}
-.band .head{text-align:center}.band .big{margin:0 0 24px}
-.cards3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:64px}
-.story{display:flex;flex-direction:column;justify-content:space-between;min-height:300px;padding:28px;border-radius:24px;background:var(--panel);transition:transform .3s var(--ease),box-shadow .3s}
-.story:hover{transform:translateY(-4px);box-shadow:var(--shadow)}
-.story .logo{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.02em}.story .logo .mark{width:30px;height:30px;font-size:14px;border-radius:9px}
-.story p{margin:0;font-size:21px;line-height:1.3;letter-spacing:-.02em;font-weight:620}.story p span{display:block;margin-top:10px;font-size:14px;color:var(--soft);font-weight:500;letter-spacing:0}
-.proof{max-width:920px;margin:144px auto 0;text-align:center}
+.proof{max-width:920px;margin:144px auto 0;text-align:center}.band .proof{margin-top:0}
 .proof p{font-size:clamp(26px,2.8vw,38px);line-height:1.2;letter-spacing:-.035em;font-weight:650;margin:0}
 .proof small{display:block;margin-top:22px;color:var(--soft);font-size:14px}.proof small a{text-decoration:underline;text-underline-offset:2px}
 .nums{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:48px}
@@ -433,7 +428,7 @@ html.js [data-reveal].in{opacity:1;transform:none}
 .report p{margin:6px 0 0;white-space:pre-wrap}
 
 /* responsive */
-@media (max-width:1023px){.lib-grid,.cards3{grid-template-columns:repeat(2,minmax(0,1fr))}.rs{grid-template-columns:1fr}.app-cols{grid-template-columns:repeat(2,1fr)}.app-cols div:nth-child(n+3){display:none}}
+@media (max-width:1023px){.lib-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.rs{grid-template-columns:1fr}.app-cols{grid-template-columns:repeat(2,1fr)}.app-cols div:nth-child(n+3){display:none}}
 @media (max-width:899px){.hd-nav{display:none}.dx-top{grid-template-columns:1fr 1fr}.dx-top .dx-col:nth-child(2n){display:none}.vw-panel{inset:16px 16px 76px}.vw-nav{top:auto;bottom:16px;margin:0}.vw-nav.prev{left:calc(50% - 56px)}.vw-nav.next{right:calc(50% - 56px)}}
 @media (max-width:719px){
 .wrap,.hd-in,main.page,main.app{padding-left:16px;padding-right:16px}
@@ -441,7 +436,7 @@ html.js [data-reveal].in{opacity:1;transform:none}
 .dx-bar,.ap-bar{top:64px;margin-left:-16px;margin-right:-16px;padding:10px 16px;gap:14px;flex-wrap:wrap}.dx-bar .vr,.dx-count{display:none}
 .dx-top{grid-template-columns:1fr;gap:28px;padding:16px 0 40px}.dx-top .dx-col:nth-child(n+2){display:none}.dx-top .dx-col:nth-child(3){display:block}
 .hero{padding-top:88px}.demo{padding:14px 14px 0;margin-top:56px;border-radius:24px}.demo-app{height:440px}.app-hd nav,.app-q,.app-bar span{display:none}.app-grid{grid-template-columns:1fr 1fr}.app-cols{display:none}
-.lib-grid,.cards3,.nums{grid-template-columns:1fr}.pb,.lib,.rs{padding-top:120px}.band{margin-top:120px;padding:96px 0;border-radius:24px}.proof{margin-top:96px}.end{padding:128px 0}
+.lib-grid,.nums{grid-template-columns:1fr}.pb,.lib,.rs{padding-top:120px}.band{margin-top:120px;padding:96px 0;border-radius:24px}.end{padding:128px 0}
 .ticker a{width:220px}.chat{height:auto;min-height:420px;padding:20px}
 .secs{grid-template-columns:1fr}.ap-count{display:none}.code{grid-template-columns:1fr;height:auto}.files{max-height:200px}.source{height:60vh}
 .item{grid-template-columns:1fr}.item .acts{flex-direction:row;flex-wrap:wrap}

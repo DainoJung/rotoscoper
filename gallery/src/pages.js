@@ -93,7 +93,6 @@ const mark = (s, base = `/f/${s.id}`) => {
 };
 const agent = (a) => `<span>${agentIcon(a)}${a}</span>`;
 const shot = (share, i = 0) => `/f/${share.id}/${share.manifest.sections[i].shot}`;
-const categoryName = (share) => esc(CATEGORY_NAMES[share.category] || 'Other');
 
 export function saveButton({ member, saved, share, section, here, text = false, small = false }) {
   const key = `${share}:${section}`;
@@ -224,8 +223,6 @@ export function homePage({ member = null, latest = [], kinds = [], categories = 
     [first ? `/s/${first.id}#code` : '/discover', 'The code', '<div class="vis"><div class="pane codev"><ul><li>index.html</li><li class="on">src/hero.js</li><li>src/motion.js</li><li>styles/site.css</li><li>assets/</li><li>ROTOSCOPER-NOTICE.md</li></ul><div>' + '<i style="width:62%"></i><i style="width:80%"></i><i style="width:45%"></i><i style="width:70%"></i><i style="width:58%"></i><i style="width:84%"></i><i style="width:38%"></i><i style="width:66%"></i><i style="width:74%"></i><i style="width:50%"></i>' + '</div></div></div>'],
     ['/saved', 'Saved', `<div class="vis saves">${distinct(pics.slice(3, 9)).slice(0, 3).map((x) => `<div class="pane"><img src="${x.src}" alt="" loading="lazy"><b>${I.save}</b></div>`).join('')}</div>`],
   ];
-  const stories = latest.slice(0, 3).map((s) => `<a class="story" href="/s/${s.id}" data-reveal><span class="logo">${mark(s)}${siteName(s)}</span><p>${esc(tagline(s) || s.manifest.title || s.domain)}<span>${categoryName(s)} · ${sectionCount(s.manifest)} · ${plural(s.manifest.code.files, 'file')} of code</span></p></a>`);
-  if (stories.length < 3) stories.push(`<a class="story" href="${GITHUB}#gallery" data-reveal><span class="logo"><i class="mark">+</i>Your rebuild</span><p>Rebuild a site with rotoscoper and it can be next here.<span>roto share sends it for review</span></p></a>`);
   return layout({
     title: 'mori · every scroll, every hover, rebuilt',
     chrome: 'home',
@@ -257,8 +254,7 @@ export function homePage({ member = null, latest = [], kinds = [], categories = 
 <div class="chat" data-reveal><div class="you">Rebuild https://example.com in this repo. Match its layout and motion on desktop, tablet and phone.</div>
 ${RUN.map(([n, t]) => `<div class="bot"><i>${n}</i><div>${t}</div></div>`).join('')}<small>An example run</small></div></section>
 
-<div class="band"><div class="wrap"><div class="head"><h2 class="big" data-reveal>Fresh from the library.</h2><a class="btn" href="/discover" style="background:var(--panel)">See every rebuild</a></div>
-<div class="cards3">${stories.join('')}</div>
+<div class="band"><div class="wrap">
 <div class="proof" data-reveal><p>Partway through, one rebuild matched 23% of its original's layout. After the measure-and-fix rounds, 85%.</p>
 <div class="nums"><div><b>84.5%</b><span>layout match, from 23.2%</span></div><div><b>92.7%</b><span>scroll match, from 15.9%</span></div><div><b>88.2%</b><span>timing match, from 0%</span></div></div>
 <small>Kaviyan, a landing page template, early build against the finished one. <a href="${GITHUB}#benchmark">rotoscoper's benchmark</a></small></div></div></div>
