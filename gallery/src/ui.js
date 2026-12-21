@@ -220,8 +220,9 @@ body.locked{overflow:hidden}
 .hero{padding:152px 0 0;text-align:center}
 .hx{font-size:clamp(46px,6.6vw,88px);line-height:1.04;letter-spacing:-.045em;font-weight:700;margin:0 auto;max-width:1000px}
 .ic{position:relative;display:inline-block;width:.8em;height:.8em;margin:0 .06em;vertical-align:-.08em;border-radius:.2em;overflow:hidden;background:var(--sunk2);box-shadow:0 2px 10px rgba(0,0,0,.12);perspective:400px}
-.ic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 0;opacity:0;transform:rotateX(90deg);transition:opacity .35s,transform .5s var(--ease)}
-.ic img.on{opacity:1;transform:none}
+.ic .mark{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;font-size:.42em;letter-spacing:0;opacity:0;transform:rotateX(90deg);transition:opacity .35s,transform .5s var(--ease)}
+.ic .mark.pic{background:#fff;box-shadow:none}
+.ic .mark.on{opacity:1;transform:none}
 .hero .sub{font-size:clamp(17px,1.5vw,20px);line-height:1.45;color:var(--soft);max-width:620px;margin:32px auto 48px}
 .ctas{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
 .demo{margin:96px auto 0;max-width:1200px;padding:40px 40px 0;border-radius:32px;background:var(--sunk);overflow:hidden}
@@ -650,12 +651,12 @@ export const JS = `<script>
     new IntersectionObserver((es) => es.forEach((en) => (en.isIntersecting ? start() : stop()))).observe(el);
   };
 
-  // home: the pictures inside the headline turn over one after another
+  // home: the logos inside the headline turn over one after another
   const ics = $$('.ic');
   if (ics.length && !reduce) {
     let n = 0;
     setInterval(() => {
-      const ic = ics[n % ics.length], imgs = $$('img', ic);
+      const ic = ics[n % ics.length], imgs = [...ic.children];
       n++;
       if (imgs.length < 2) return;
       const k = imgs.findIndex((i) => i.classList.contains('on'));

@@ -192,9 +192,12 @@ const RUN = [
 
 export function homePage({ member = null, latest = [], kinds = [], categories = [], sample = [], stats = { sites: 0 } }) {
   const pics = distinct(sample);
+  // The headline's three tiles turn over the sites' logos, as Mobbin's turn over app icons: one site in three per tile.
+  const brands = [...new Map(latest.map((s) => [s.domain, s])).values()];
   const slot = (j) => {
-    const mine = pics.filter((_, i) => i % 3 === j);
-    return `<span class="ic" aria-hidden="true">${mine.map((x, i) => `<img src="${x.src}" alt="" class="${i ? '' : 'on'}">`).join('')}</span>`;
+    const mine = brands.filter((_, i) => i % 3 === j);
+    const list = mine.length ? mine : brands.slice(j % Math.max(brands.length, 1), j % Math.max(brands.length, 1) + 1);
+    return `<span class="ic" aria-hidden="true">${list.map((s, i) => mark(s).replace('class="mark', `class="mark${i ? '' : ' on'}`)).join('')}</span>`;
   };
   const join = member ? '' : `<a class="btn dark" href="/signin?next=/discover">Join for free</a>`;
   const appCols = [
