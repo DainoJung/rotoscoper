@@ -1,6 +1,8 @@
 import { CATEGORIES, CATEGORY_NAMES, KINDS, namesOf, KIND_NAMES, LIMITS, categoriesMatching, categoryFor, discoverHref, discoverQuery, kindFor, kindsMatching, Refused, cleanManifest, cleanFiles, contentType, cookieOf, domainOf, keyOf, parseRange, randomHex, safeNext, sameText, sandboxLabel, sandboxUrl, sha256, underSandbox } from './rules.js';
-import { GOOGLE_MAIL, allowCode, at, deleteMember, emailOf, finishSignIn, memberOf, readyProviders, savedOf, signOut, startSignIn, toggleSave } from './members.js';
-import { setBrandfetch, homePage, pricingPage, discoverPage, sitePage, adminPage, loginPage, messagePage, signinPage, savedPage, privacyPage, termsPage } from './pages.js';
+import { GOOGLE_MAIL, at, deleteMember, emailOf, finishSignIn, memberOf, readyProviders, savedOf, signOut, startSignIn, toggleSave } from './members.js';
+import { oauthRoute, isOAuthPath } from './mcp.js';
+import { creditsOf, owns, takeCode } from './credits.js';
+import { setBrandfetch, homePage, pricingPage, mcpPage, discoverPage, sitePage, adminPage, loginPage, messagePage, signinPage, savedPage, privacyPage, termsPage } from './pages.js';
 
 const DAY = 24 * 3600 * 1000;
 const PER_PAGE = 24;
@@ -493,12 +495,33 @@ async function route(req, env) {
   if (parts[0] === 'auth' && parts.length === 2 && req.method === 'GET') return (await startSignIn(env, url, parts[1])) || html(messagePage('Not here', 'There is no such way to sign in.'), 404);
   if (parts[0] === 'auth' && parts.length === 3 && parts[2] === 'callback' && req.method === 'GET') return (await finishSignIn(req, env, url, parts[1])) || html(messagePage('Not here', 'There is no such way to sign in.'), 404);
   if (parts[0] === 'signout' && req.method === 'POST') return sameOrigin ? signOut(req, env) : new Response('wrong origin', { status: 403 });
+  if (parts[0] === 'account' && parts[1] === 'agents' && parts[2] === 'disconnect' && req.method === 'POST') {
+    if (!sameOrigin) return new Response('wrong origin', { status: 403 });
+    const member = await memberOf(req, env);
+    if (member) await env.DB.prepare('DELETE FROM oauth_tokens WHERE user_id = ?').bind(member.id).run();
+    return redirect(member ? '/mcp#setup' : '/signin?next=/mcp');
+  }
   if (parts[0] === 'account' && parts[1] === 'delete' && req.method === 'POST') {
     if (!sameOrigin) return new Response('wrong origin', { status: 403 });
     const member = await memberOf(req, env);
     return member ? deleteMember(req, env, member) : redirect('/');
   }
+  if (isOAuthPath(url.pathname)) {
+    const member = url.pathname === '/oauth/authorize' ? await memberOf(req, env) : null;
+    const out = await oauthRoute(req, env, url, { member, sameOrigin, deps: { discover, getShare } });
+    if (out) return out;
+  }
   if (parts[0] === 'api') {
+    if (req.method === 'POST' && parts[1] === 'take' && parts.length === 2) {
+      if (!sameOrigin) return json({ error: 'wrong origin' }, 403);
+      const member = await memberOf(req, env);
+      if (!member) return json({ error: 'sign in first' }, 401);
+      const body = await req.json().catch(() => ({}));
+      const share = await getShare(env, String(body.share || ''));
+      if (!share || share.status !== 'approved') return json({ error: 'no such share' }, 404);
+      const took = await takeCode(env, member, share.id, 'web');
+      return json({ ok: took.ok, charged: took.charged, left: took.left }, took.ok ? 200 : 402);
+    }
     if (req.method === 'POST' && parts[1] === 'saves' && parts.length === 2) {
       if (!sameOrigin) return json({ error: 'wrong origin' }, 403);
       const member = await memberOf(req, env);
@@ -522,6 +545,7 @@ async function route(req, env) {
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('method not allowed', { status: 405 });
   const member = parts[0] === 'f' && !CODE_FILES.has(parts[2]) ? null : await memberOf(req, env);
+  if (member && parts[0] !== 'f') member.credits = await creditsOf(env, member);
   if (parts.length === 0) {
     const { latest, kinds, categories, sample } = await overview(env, { sites: 24, sample: 18 });
     const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM shares WHERE status = 'approved'").first();
@@ -545,6 +569,10 @@ async function route(req, env) {
     return html(signinPage({ providers: readyProviders(env), next, failed: url.searchParams.has('failed'), shots: sample, login: url.searchParams.get('mode') === 'login' }), 200, { 'cache-control': 'no-store' });
   }
   if (parts[0] === 'pricing' && parts.length === 1) return html(pricingPage({ member }));
+  if (parts[0] === 'mcp' && parts.length === 1) {
+    const { kinds } = await overview(env, { sites: 24, sample: 6 });
+    return html(mcpPage({ member, shots: (kinds.find((k) => k.kind === 'pricing') || {}).shots || [] }));
+  }
   if (parts[0] === 'privacy' && parts.length === 1) return html(privacyPage({ member }));
   if (parts[0] === 'terms' && parts.length === 1) return html(termsPage({ member }));
   if (parts[0] === 'saved' && parts.length === 1) {
@@ -556,14 +584,14 @@ async function route(req, env) {
     const share = await getShare(env, parts[1]);
     if (!share || share.status !== 'approved') return html(messagePage('Not here', 'This page is not public, or it was taken down.', { member }), 404);
     const more = (await env.DB.prepare("SELECT * FROM shares WHERE status = 'approved' AND id != ? ORDER BY reviewed_at DESC LIMIT 3").bind(share.id).all()).results.map(parse);
-    return html(sitePage(share, { files: `/f/${share.id}`, live: await liveUrl(env, share), kinds: await kindsOf(env, share), member, more, saved: await savedOf(env, member, [share.id, ...more.map((s) => s.id)]) }));
+    return html(sitePage(share, { files: `/f/${share.id}`, live: await liveUrl(env, share), kinds: await kindsOf(env, share), member, more, owned: await owns(env, member, share.id), saved: await savedOf(env, member, [share.id, ...more.map((s) => s.id)]) }));
   }
   if (parts[0] === 'f' && parts.length === 3) {
     const share = await getShare(env, parts[1]);
     const shown = share && share.status === 'approved' ? share : null;
     if (shown && CODE_FILES.has(parts[2])) {
       if (!member) return parts[2] === 'code.tar.gz' ? redirect(`/signin?next=/s/${share.id}`) : json({ error: 'sign in to read the code' }, 401);
-      if (!(await allowCode(env, member, share.id))) return json({ error: 'that is the most code one account can take in a day: come back tomorrow' }, 429);
+      if (!(await owns(env, member, share.id))) return parts[2] === 'code.tar.gz' ? redirect(`/s/${share.id}#code`) : json({ error: 'take the code first: it costs a credit' }, 402);
     }
     return serveFile(req, env, shown, parts[2]);
   }
@@ -579,6 +607,8 @@ async function cleanup(env) {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(Date.now()),
     env.DB.prepare('DELETE FROM downloads WHERE at < ?').bind(Date.now() - 2 * DAY),
+    env.DB.prepare('DELETE FROM oauth_codes WHERE expires_at < ?').bind(Date.now()),
+    env.DB.prepare('DELETE FROM oauth_tokens WHERE expires_at < ?').bind(Date.now()),
   ]);
 }
 

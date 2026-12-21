@@ -259,7 +259,7 @@ export const kindsMatching = (q) => {
 };
 
 export function safeNext(next) {
-  return typeof next === 'string' && /^\/(?!\/)[A-Za-z0-9/_.#?=&-]*$/.test(next) && !next.includes('\\') ? next : '/';
+  return typeof next === 'string' && /^\/(?!\/)[A-Za-z0-9/_.#?=&%+~-]*$/.test(next) && !next.includes('\\') ? next : '/';
 }
 
 export async function sha256(text) {

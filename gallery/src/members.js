@@ -4,7 +4,6 @@ const DAY = 24 * 3600 * 1000;
 const SESSION_DAYS = 90;
 export const MEMBER_COOKIE = '__Host-roto_member';
 const STATE_COOKIE = '__Host-roto_oauth';
-export const CODE_SITES_PER_DAY = 40;
 
 // Calls to the outside world go to a stand-in server under test.
 export const at = (env, real) => {
@@ -143,7 +142,7 @@ export async function finishSignIn(req, env, url, key) {
 export async function memberOf(req, env) {
   const token = cookieOf(req, MEMBER_COOKIE);
   if (!/^[a-f0-9]{64}$/.test(token)) return null;
-  return env.DB.prepare('SELECT u.id, u.email, u.name, u.avatar FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?')
+  return env.DB.prepare('SELECT u.id, u.email, u.name, u.avatar, u.plan FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?')
     .bind(await sha256(token), Date.now()).first();
 }
 
@@ -154,19 +153,11 @@ export async function signOut(req, env) {
 }
 
 export async function deleteMember(req, env, member) {
-  await env.DB.batch(['sessions', 'saves', 'downloads', 'identities'].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(member.id))
+  await env.DB.batch(['sessions', 'saves', 'downloads', 'identities', 'credit_uses', 'oauth_tokens', 'oauth_codes'].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(member.id))
     .concat(env.DB.prepare('DELETE FROM users WHERE id = ?').bind(member.id)));
   return go('/', [cookie(MEMBER_COOKIE, '', 0)]);
 }
 
-export async function allowCode(env, member, shareId) {
-  const since = Date.now() - DAY;
-  const seen = await env.DB.prepare('SELECT COUNT(DISTINCT share_id) AS n, SUM(share_id = ?) AS here FROM downloads WHERE user_id = ? AND at > ?').bind(shareId, member.id, since).first();
-  if (seen.here) return true;
-  if (seen.n >= CODE_SITES_PER_DAY) return false;
-  await env.DB.prepare('INSERT INTO downloads (user_id, share_id, at) VALUES (?, ?, ?)').bind(member.id, shareId, Date.now()).run();
-  return true;
-}
 
 export async function savedOf(env, member, shareIds = null) {
   if (!member) return new Set();
