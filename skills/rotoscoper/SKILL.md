@@ -35,6 +35,8 @@ The CLI sends anonymous usage data (the command, the sites' domains, numbers suc
 
 Browser commands take `--viewport desktop|tablet|phone|WxH` (1440×900, 810×1080, 390×844) and `--wait <ms>`. `roto <command> --help` lists every option.
 
+For a page behind a login, ask the user to sign in once with `mkdir -p ~/.roto && npx playwright codegen --save-storage=$HOME/.roto/auth.json <url>` (a browser opens; they sign in and close it), then pass `--storage-state $HOME/.roto/auth.json` to the browser commands and `roto assets`. The file holds their session: keep it outside the project, never commit or share it, and never read it out.
+
 ## Workflow
 
 Keep the material in `spec/` in the project, and run every roto command from the project folder: each one is then logged in `spec/.roto/runs.jsonl` (local only), which `roto report` reads. After each step, write what is done, what still differs and what comes next to `spec/PROGRESS.md`; read it first when resuming.

@@ -117,10 +117,10 @@ async function pool(items, size, fn) {
   return out;
 }
 
-async function collectAssets(openPage, browser, url, { viewport = 'desktop', sectionSelector = 'body', dir = 'public/assets' } = {}) {
+async function collectAssets(openPage, browser, url, { viewport = 'desktop', sectionSelector = 'body', dir = 'public/assets', storageState = null } = {}) {
   const requested = { font: new Set(), media: new Set() };
   const page = await openPage(browser, url, {
-    viewport, waitMs: 1500,
+    viewport, waitMs: 1500, storageState,
     beforeGoto: (p) => p.on('request', (r) => { if (requested[r.resourceType()]) requested[r.resourceType()].add(r.url()); }),
   });
   await scrollPage(page);

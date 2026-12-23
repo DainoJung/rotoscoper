@@ -42,7 +42,6 @@ Run `npm test` before opening the pull request.
 
 ## Backlog (from field runs)
 
-- Pages behind a login can't be measured, since the headless browser is logged out. The workaround was running `measureSection` in the user's own browser. A `--storage-state <file>` or a `--cdp <endpoint>` option would cover it.
-- `roto compare` doesn't report where a section starts (its y), only its height and the blocks inside it.
-- `roto compare` pairs a hero's round button with the image layer under it and reports a radius difference that isn't there.
 - Tokens grow with the number of agent steps times the context size, not with what a step does. In one multi-page rebuild, 629 steps at about 200k tokens of context each made up almost all of the 122M cached tokens read. The skill now asks for one compare per round over all viewports, fixing every row before comparing again, and cropped screenshots; check in the numbers (requests per finished rebuild, tokens per rebuild) whether that held.
+- `roto share` finds each section's DOM path before it scrolls, then uses the path again after scrolling to hide fixed pieces around the section for its screenshot. If the page inserts an element at the start of `<body>` meanwhile, the wrong element is treated as the section (the same shift `roto measure` had, fixed there by holding each section as a live element).
+- `roto assets --storage-state` opens the page signed in, but downloads the files it finds without the sign-in cookies, so images served only to signed-in users fail to download.
