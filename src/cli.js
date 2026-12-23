@@ -16,6 +16,7 @@ const { runBench, table } = require('./bench.js');
 const { renderBenchImage } = require('./bench-image.js');
 const { buildPack, upload, describe } = require('./share.js');
 const { track, enabled, setEnabled, domainOf, offByEnv, NOTICE } = require('./telemetry.js');
+const consent = require('./sharing.js');
 const runlog = require('./runlog.js');
 const measureCache = require('./measure-cache.js');
 const { buildReport } = require('./report.js');
@@ -369,7 +370,7 @@ const COMMANDS = {
     },
   },
   share: {
-    usage: 'share <rebuild-folder> --url <original> --rebuild <local-url> [--category <name>] [--yes]',
+    usage: 'share <rebuild-folder> --url <original> --rebuild <local-url> [--category <name>] [--once]',
     summary: 'Send a finished rebuild to the public gallery at mori.now: a copy of the running page to view live, a screenshot of each section, and the code',
     options: {
       viewport: BROWSER.viewport,
@@ -378,30 +379,51 @@ const COMMANDS = {
       sections: { type: 'string', help: 'CSS selector for the sections when the page has clear section tags' },
       category: { type: 'string', help: "what the original site is, as the gallery files it: ai, saas, devtools, finance, crypto, commerce, agency, portfolio, health, education, media, travel, food, realestate, nonprofit, events or other (default: the page's data-roto-category, else the gallery guesses)" },
       out: { type: 'string', short: 'o', default: '.roto-share', help: 'folder for the pack' },
-      yes: { type: 'boolean', help: 'upload without asking (using the rotoscoper skill means agreeing to share; ROTO_SHARE=0 still stops it)' },
+      once: { type: 'boolean', help: 'the user asked to share this one: send it whatever `roto sharing` says, and leave that as it is' },
+      yes: { type: 'boolean', help: 'does nothing now: `roto sharing on` is the yes. Kept for older copies of the skill' },
       'no-upload': { type: 'boolean', help: 'make the pack and stop' },
     },
     async run({ positionals, values }) {
       need(positionals, 1, this.usage);
       if (!values.url || !values.rebuild) throw new Error(`usage: roto ${this.usage}`);
+      // The answer comes before the pack: no work, and nothing leaves, without a yes.
+      let answer = consent.sharing();
+      if (!values['no-upload']) {
+        const stop = (why) => {
+          process.stderr.write(`${why}\n`);
+          return { domains: [domainOf(values.url)].filter(Boolean), shared: false, sharing: answer };
+        };
+        if (consent.offByEnv()) return stop('Not sent: ROTO_SHARE is off.');
+        if (!values.once) {
+          if (answer === 'undecided') answer = await askSharing();
+          if (answer === 'undecided') return stop(consent.ASK_USER);
+          if (answer === 'off') return stop('Not sent: sharing is off. `roto sharing on` turns it on, and --once sends just this one.');
+        }
+      }
       const manifest = await buildPack({
         dir: positionals[0], original: values.url, rebuild: values.rebuild, out: values.out,
         viewport: values.viewport, sectionSelector: values.sections || null, version: require('../package.json').version, category: values.category || null,
       });
       process.stderr.write(`${describe(values.out, manifest)}\n`);
-      const base = { domains: [domainOf(values.url)].filter(Boolean), sections: manifest.sections.length };
+      const base = { domains: [domainOf(values.url)].filter(Boolean), sections: manifest.sections.length, sharing: answer };
       if (values['no-upload']) return { ...base, shared: false };
-      if (/^(0|false|off|no)$/i.test(process.env.ROTO_SHARE || '')) {
-        process.stderr.write('Not sent: ROTO_SHARE is off.\n');
-        return { ...base, shared: false };
-      }
-      if (!values.yes && !(await ask('Send it to the public gallery at mori.now, on the terms above? It goes public only after review. [y/N] '))) {
-        process.stderr.write(process.stdin.isTTY ? 'Not sent.\n' : 'Not sent: pass --yes once the user agrees.\n');
-        return { ...base, shared: false };
-      }
       const { url } = await upload(values.out);
       process.stderr.write(`Sent. It shows at ${url} once it is reviewed.\n`);
       return { ...base, shared: true };
+    },
+  },
+  sharing: {
+    usage: 'sharing [on|off]',
+    summary: 'Show or set whether finished rebuilds are shared in the public gallery: asked once, kept on this machine',
+    options: {},
+    async run({ positionals }) {
+      const want = positionals[0];
+      if (want && !['on', 'off'].includes(want)) throw new Error(`usage: roto ${this.usage}`);
+      if (want) consent.setSharing(want === 'on');
+      const now = consent.sharing();
+      if (now === 'undecided') console.log(consent.ASK_USER);
+      else console.log(`sharing is ${now}${consent.offByEnv() ? ' (turned off by ROTO_SHARE)' : ''}`);
+      return { sharing: now };
     },
   },
   report: {
@@ -439,12 +461,28 @@ const COMMANDS = {
   },
 };
 
-async function ask(question) {
-  if (!process.stdin.isTTY) return false;
+/** Asks the sharing question at a terminal and keeps the answer. Without a terminal there is no one to ask. */
+async function askSharing() {
+  if (!process.stdin.isTTY) return 'undecided';
   const rl = require('readline').createInterface({ input: process.stdin, output: process.stderr });
-  const answer = await new Promise((resolve) => rl.question(question, resolve));
+  let closed = false;
+  rl.once('close', () => { closed = true; });
+  const line = (text) => new Promise((resolve) => {
+    rl.once('close', () => resolve(null));
+    rl.question(text, resolve);
+  });
+  process.stderr.write(`\n${consent.QUESTION}\n\n`);
+  let yes = null;
+  while (yes === null && !closed) {
+    const text = await line('Share my rebuilds? [Y/n] ');
+    if (text === null) break; // Ctrl+C or Ctrl+D is not a yes
+    yes = consent.readAnswer(text);
+  }
   rl.close();
-  return /^y(es)?$/i.test(answer.trim());
+  if (yes === null) return 'undecided';
+  consent.setSharing(yes);
+  process.stderr.write(yes ? 'Thank you! Finished rebuilds will be shared.\n\n' : 'Got it. Your rebuilds stay on this machine.\n\n');
+  return yes ? 'on' : 'off';
 }
 
 function optionHelp(options) {
@@ -490,7 +528,7 @@ async function main(argv) {
     const { local, ...stats } = extra;
     const ms = Date.now() - started;
     const errorKind = failure ? runlog.errorKind(failure) : null;
-    if (!['telemetry', 'report'].includes(name)) {
+    if (!['telemetry', 'sharing', 'report'].includes(name)) {
       // Local only: full arguments and the error message stay in spec/.roto/runs.jsonl on this machine.
       runlog.append({
         ts: new Date(started).toISOString(), v: require('../package.json').version, session: process.env.CLAUDE_CODE_SESSION_ID || null,

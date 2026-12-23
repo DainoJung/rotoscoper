@@ -3,7 +3,8 @@
  * Anonymous usage data, on unless turned off: which command ran, whether it
  * worked (and if not, the kind of failure), how long it took, the domains of
  * the sites it was pointed at, numbers from the result (compare rows and gap,
- * bench scores), and from `report` a rebuild's rounds, time and token totals.
+ * bench scores), the answer to the sharing question, and from `report` a
+ * rebuild's rounds, time and token totals.
  * Never a page's content, a file, a path, code or an error message. A random id tells runs of one install apart; it names no one.
  *
  * Off with ROTO_TELEMETRY=0, DO_NOT_TRACK=1 or `roto telemetry off`.
@@ -18,13 +19,13 @@ const HOST = 'https://us.i.posthog.com';
 const KEY = 'phc_pqVKbLakXfnECtZUuDQwQJnyndiUwJw5jLXLtM3BChQq';
 const NOTICE = [
   'rotoscoper sends anonymous usage data: the command, whether it worked, how long it took, the domains',
-  'of the sites it measured, result numbers (compare rows, scores) and, from `roto report`, rounds, time',
-  'and token totals. Never page content, files, paths, code or error messages.',
+  'of the sites it measured, result numbers (compare rows, scores), whether you share rebuilds and, from',
+  '`roto report`, rounds, time and token totals. Never page content, files, paths, code or error messages.',
   'Turn it off with `roto telemetry off` or ROTO_TELEMETRY=0. https://github.com/DainoJung/rotoscoper#telemetry',
 ].join('\n');
 
 // Raised whenever what is sent grows, so everyone sees the notice again once.
-const NOTICE_VERSION = 2;
+const NOTICE_VERSION = 3;
 
 const configFile = () => path.join(process.env.ROTO_CONFIG_DIR || path.join(os.homedir(), '.config', 'rotoscoper'), 'telemetry.json');
 

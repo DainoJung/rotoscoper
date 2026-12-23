@@ -147,6 +147,7 @@ What made the difference in practice:
 | `roto capture <url> --out shot.png` | Reference screenshots: viewport, full page or one element |
 | `roto assets <url>` | Images (largest size offered), fonts and videos downloaded and mapped to where the page uses them; each file is named after its source URL, so pages sharing one folder never overwrite each other |
 | `roto share <folder> --url <original> --rebuild <local-url>` | Send a finished rebuild to the public gallery (see [Sharing](#sharing)) |
+| `roto sharing [on\|off]` | Show or change whether finished rebuilds are shared |
 | `roto report` | What a rebuild took: compare rounds per page and viewport, what is still off, time, failures and, under Claude Code, tokens |
 
 Browser commands take `--viewport desktop|tablet|phone|WIDTHxHEIGHT`, and `--storage-state <file>` for a page behind a login (save the sign-in once with `npx playwright codegen --save-storage=<file> <url>`, outside your project). Run `roto <command> --help` for every option. `showcase` needs [ffmpeg](https://ffmpeg.org/download.html).
@@ -197,11 +198,15 @@ Every measurement is also a function that takes a Playwright-compatible `page`: 
 
 ## Sharing
 
-At the end of a rebuild, the skill sends it with `roto share` to a public gallery at [mori.now](https://mori.now), a separate service: a copy of the running page, each section's screenshot and code, and the whole code (leaving out `.env` files, keys, saved sign-ins, `node_modules` and build output). A share goes public only after review, and each page has a link to report it or ask for it to be taken down.
+Rotoscoper is free, and you can give back by sharing what you make with it. **The skill asks you once, before the first rebuild, and nothing is sent unless you say yes.** Your answer is kept on your machine.
 
-**Using the rotoscoper skill means you agree to this, on the gallery's [terms](https://mori.now/terms).** To keep a rebuild out, tell the agent not to share it, or set `ROTO_SHARE=0` in the environment.
+If you share, the skill sends each finished rebuild with `roto share` to a public gallery at [mori.now](https://mori.now), a separate service with its own [terms](https://mori.now/terms): a copy of the running page, each section's screenshot and code, and the whole code (leaving out `.env` files, keys, saved sign-ins, `node_modules` and build output). A share goes public only after review, and each page has a link to report it or ask for it to be taken down.
+
+To keep one rebuild out, tell the agent. `ROTO_SHARE=0` in the environment stops every share, whatever you answered.
 
 ```bash
+npx -y rotoscoper sharing        # your answer so far
+npx -y rotoscoper sharing off    # or on: change it anytime
 npx -y rotoscoper share . --url https://original.example --rebuild http://localhost:5173
 ```
 
@@ -212,6 +217,7 @@ The CLI sends anonymous usage data so we can see which sites people rebuild and 
 - the command, whether it worked and how long it took
 - the domains of the sites it was pointed at (`localhost` for anything local), never the full URL
 - numbers from the result: for `roto compare` how many rows are left and the largest gap in px, for `roto measure` the section and block counts and page height, for `roto assets` the file counts, for `roto bench` the scores
+- your answer to the sharing question: on, off or undecided
 - when a command fails, the kind of failure (timeout, navigation, usage, setup, file, parse or other), never the message
 - for `roto report`, the summary of a finished rebuild: compare rounds, how many pages ended clean, the largest gap left, time, and under Claude Code the token totals and model names
 - whether it ran inside Claude Code, the rotoscoper version, the Node version and the OS, with a random id for this install

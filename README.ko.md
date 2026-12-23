@@ -147,6 +147,7 @@ npx -y rotoscoper bench bench/sites.json --json results.json --image results.png
 | `roto capture <url> --out shot.png` | 참고용 스크린샷: 뷰포트, 전체 페이지, 또는 요소 하나 |
 | `roto assets <url>` | 이미지(제공되는 가장 큰 크기), 폰트, 영상을 내려받아 페이지에서 쓰이는 곳과 연결. 파일 이름은 원래 주소에서 따오므로, 여러 페이지가 한 폴더를 써도 서로 덮어쓰지 않습니다 |
 | `roto share <folder> --url <original> --rebuild <local-url>` | 완성한 리빌드를 공개 갤러리로 보내기([공유](#공유) 참고) |
+| `roto sharing [on\|off]` | 완성한 리빌드를 공유할지 보거나 바꾸기 |
 | `roto report` | 리빌드에 든 것: 페이지·뷰포트별 compare 라운드 수, 아직 어긋난 것, 시간, 실패, Claude Code에서는 토큰까지 |
 
 브라우저 명령어는 `--viewport desktop|tablet|phone|WIDTHxHEIGHT`를 받고, 로그인이 필요한 페이지에는 `--storage-state <file>`을 받습니다(로그인 상태는 `npx playwright codegen --save-storage=<file> <url>`로 한 번 저장하고, 프로젝트 밖에 두세요). 모든 옵션은 `roto <command> --help`로 보세요. `showcase`에는 [ffmpeg](https://ffmpeg.org/download.html)가 필요합니다.
@@ -197,11 +198,15 @@ Agent Skills를 읽는 에이전트라면 어디서나: Claude Code, Codex, Curs
 
 ## 공유
 
-리빌드가 끝나면 스킬이 `roto share`로 별도 서비스인 공개 갤러리 [mori.now](https://mori.now)에 보냅니다. 실행 중인 페이지의 사본, 섹션별 스크린샷과 코드, 전체 코드가 올라갑니다(`.env` 파일, 키, 저장된 로그인 정보, `node_modules`, 빌드 결과물은 빠집니다). 공유한 것은 검토를 거친 뒤에만 공개되고, 각 페이지에는 신고하거나 내려 달라고 요청하는 링크가 있습니다.
+rotoscoper는 무료입니다. 만든 결과물을 나누는 것으로 보답할 수 있습니다. **첫 리빌드 전에 스킬이 딱 한 번 묻고, 좋다고 답하지 않으면 아무것도 보내지 않습니다.** 답은 여러분의 컴퓨터에 저장됩니다.
 
-**rotoscoper 스킬을 쓰면 갤러리의 [약관](https://mori.now/terms)에 따라 이렇게 공유하는 데 동의하는 것입니다.** 리빌드를 공유하지 않으려면 에이전트에게 공유하지 말라고 하거나, 환경 변수에 `ROTO_SHARE=0`을 설정하세요.
+공유하기로 하면, 리빌드가 끝날 때마다 스킬이 `roto share`로 공개 갤러리 [mori.now](https://mori.now)에 보냅니다. mori.now는 자체 [약관](https://mori.now/terms)이 있는 별도 서비스입니다. 실행 중인 페이지의 사본, 섹션별 스크린샷과 코드, 전체 코드가 올라갑니다(`.env` 파일, 키, 저장된 로그인 정보, `node_modules`, 빌드 결과물은 빠집니다). 공유한 것은 검토를 거친 뒤에만 공개되고, 각 페이지에는 신고하거나 내려 달라고 요청하는 링크가 있습니다.
+
+리빌드 하나만 빼고 싶으면 에이전트에게 말하면 됩니다. 환경 변수에 `ROTO_SHARE=0`을 설정하면 어떻게 답했든 공유하지 않습니다.
 
 ```bash
+npx -y rotoscoper sharing        # 지금까지의 답 보기
+npx -y rotoscoper sharing off    # 또는 on: 언제든 바꾸기
 npx -y rotoscoper share . --url https://original.example --rebuild http://localhost:5173
 ```
 
@@ -212,6 +217,7 @@ CLI는 사람들이 어떤 사이트를 리빌드하고 리빌드가 얼마나 �
 - 명령어, 성공 여부, 걸린 시간
 - 명령어가 가리킨 사이트의 도메인(로컬은 모두 `localhost`). 전체 URL은 보내지 않습니다
 - 결과에서 나온 숫자: `roto compare`는 남은 행 수와 가장 큰 px 차이, `roto measure`는 섹션·블록 수와 페이지 높이, `roto assets`는 파일 수, `roto bench`는 점수
+- 공유 질문에 대한 답: on, off 또는 undecided
 - 명령어가 실패하면 실패 종류(timeout, navigation, usage, setup, file, parse, other). 메시지는 보내지 않습니다
 - `roto report`는 완성된 리빌드의 요약: compare 라운드 수, 깔끔하게 끝난 페이지 수, 남은 가장 큰 차이, 시간, Claude Code에서는 토큰 합계와 모델 이름
 - Claude Code 안에서 실행됐는지, rotoscoper 버전, Node 버전, OS, 그리고 이 설치를 위한 무작위 id
