@@ -23,6 +23,7 @@ const { buildReport } = require('./report.js');
 const BROWSER = {
   viewport: { type: 'string', default: 'desktop', help: 'desktop (1440x900), tablet (810x1080), phone (390x844) or WIDTHxHEIGHT' },
   wait: { type: 'string', default: '1500', help: 'ms to wait after the page loads' },
+  'storage-state': { type: 'string', help: 'sign-in to use, for pages behind a login: a Playwright storage state file, made with `npx playwright codegen --save-storage=auth.json <url>`' },
 };
 const OUT = { out: { type: 'string', short: 'o', help: 'write to this file instead of stdout' } };
 
@@ -44,7 +45,9 @@ function labels(list) {
 }
 
 function browserOptions(values) {
-  return { viewport: values.viewport, waitMs: +values.wait };
+  const storageState = values['storage-state'] || null;
+  if (storageState && !fs.existsSync(storageState)) throw new Error(`no storage state file at ${storageState}: make one with npx playwright codegen --save-storage=${storageState} <url>`);
+  return { viewport: values.viewport, waitMs: +values.wait, storageState };
 }
 
 function emit(text, out) {
@@ -69,10 +72,10 @@ function need(positionals, count, usage) {
   if (positionals.length < count) throw new Error(`usage: roto ${usage}`);
 }
 
-async function recordTrace(url, { viewport, labels: named, durationMs }) {
+async function recordTrace(url, { viewport, labels: named, durationMs, storageState = null }) {
   const browser = await launch();
   try {
-    const warm = await openPage(browser, url, { viewport, waitMs: 1000 });
+    const warm = await openPage(browser, url, { viewport, waitMs: 1000, storageState });
     const page = await warm.context().newPage();
     await warm.close();
     await page.goto(url, { waitUntil: 'commit', timeout: 60000 });
@@ -132,7 +135,7 @@ const COMMANDS = {
         const side = async (s, i) => {
           if (!isUrl(s)) return { dump: fs.readFileSync(s, 'utf8'), cached: null };
           // The original does not change between rounds: reuse its measurement (spec/.roto/cache) unless --fresh.
-          const key = i === 0 ? { url: s, viewport, ...measureOpts } : null;
+          const key = i === 0 ? { url: s, viewport, ...measureOpts, ...(opts.storageState ? { signedIn: opts.storageState } : {}) } : null;
           const hit = key && !values.fresh ? measureCache.get(key) : null;
           if (hit) return { dump: hit.dump, cached: hit.at };
           const [dump] = await withPages([s], opts, (page) => measure(page, measureOpts));
@@ -206,7 +209,7 @@ const COMMANDS = {
     },
     async run({ positionals, values }) {
       need(positionals, 1, this.usage);
-      const trace = await recordTrace(positionals[0], { viewport: values.viewport, labels: labels(values.label), durationMs: +values.duration });
+      const trace = await recordTrace(positionals[0], { viewport: values.viewport, labels: labels(values.label), durationMs: +values.duration, storageState: browserOptions(values).storageState });
       emit(JSON.stringify(trace), values.out);
     },
   },
@@ -343,6 +346,7 @@ const COMMANDS = {
     summary: 'Download the images (largest size offered), fonts and videos, and map each to where the page uses it',
     options: {
       viewport: BROWSER.viewport,
+      'storage-state': BROWSER['storage-state'],
       out: { type: 'string', short: 'o', default: 'spec/assets.json', help: 'manifest file to write' },
       dir: { type: 'string', default: 'public/assets', help: 'folder the files go to' },
       section: { type: 'string', default: 'body', help: 'CSS selector of the section whose images to take' },
@@ -351,7 +355,8 @@ const COMMANDS = {
       need(positionals, 1, this.usage);
       const browser = await launch();
       try {
-        const manifest = await collectAssets(openPage, browser, positionals[0], { viewport: values.viewport, sectionSelector: values.section, dir: values.dir });
+        const { storageState } = browserOptions({ ...values, wait: 0 });
+        const manifest = await collectAssets(openPage, browser, positionals[0], { viewport: values.viewport, sectionSelector: values.section, dir: values.dir, storageState });
         emit(JSON.stringify(manifest, null, 2), values.out);
         console.log(summary(manifest));
         return {

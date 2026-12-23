@@ -22,7 +22,7 @@ The original's design, images, fonts, videos, text and logos belong to its owner
 Terms: ${TERMS}
 `;
 const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.nuxt', '.output', '.svelte-kit', '.vercel', '.netlify', '.turbo', '.cache', '.parcel-cache', 'dist', 'build', 'out', 'coverage', '.roto-share', '.claude', '.idea', '.vscode']);
-const SECRET = [/^\.env(\..*)?$/, /\.(pem|key|p12|pfx|keystore|jks)$/i, /^id_(rsa|ed25519|ecdsa|dsa)/, /^\.npmrc$/, /^\.netrc$/, /^\.pypirc$/, /credentials.*\.json$/i, /secrets?\.(json|ya?ml|toml)$/i, /service-account.*\.json$/i, /^\.dev\.vars$/, /\.sqlite3?$/, /\.db$/, /^\.DS_Store$/];
+const SECRET = [/^\.env(\..*)?$/, /\.(pem|key|p12|pfx|keystore|jks)$/i, /^id_(rsa|ed25519|ecdsa|dsa)/, /^\.npmrc$/, /^\.netrc$/, /^\.pypirc$/, /credentials.*\.json$/i, /secrets?\.(json|ya?ml|toml)$/i, /service-account.*\.json$/i, /^\.dev\.vars$/, /auth\.json$/i, /storage-?state.*\.json$/i, /^cookies?\.(json|txt)$/i, /\.sqlite3?$/, /\.db$/, /^\.DS_Store$/];
 const KEEP = [/^\.env\.example$/, /^\.env\.sample$/];
 const LIMITS = { code: 60 * 2 ** 20, sections: 30, source: 300 * 1024, sources: 8 * 2 ** 20, siteFiles: 3000, siteFile: 25 * 2 ** 20, logo: 256 * 1024, sectionCode: 512 * 1024 };
 

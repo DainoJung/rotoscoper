@@ -26,6 +26,7 @@ test('the shared code leaves out secrets, dependencies and build output, with or
     assert.deepStrictEqual(codeFiles(dir), ['.env.example', '.gitignore', 'index.html', 'src/app.js']);
   }
   assert.ok(isSecret('.env.production') && isSecret('id_ed25519') && isSecret('gcp-credentials.json') && !isSecret('.env.example') && !isSecret('env.js'));
+  assert.ok(isSecret('auth.json') && isSecret('example.auth.json') && isSecret('storage-state.json') && isSecret('cookies.txt') && !isSecret('author.json'), 'a saved sign-in never leaves the machine');
 });
 
 test('the code pack holds exactly the listed files and refuses one over the limit', () => {

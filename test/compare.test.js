@@ -45,3 +45,21 @@ test('a block with nothing near it is reported as missing, not paired far away',
   const one = ['features', 900, 700, ['DIV 100,80,540x360 r24']];
   assert.match(compareDumps(dump([features]), dump([one])), /DIV 800,80 540×360 r24 \| missing \|/);
 });
+
+test('where a section starts is compared as the gap above it, so one section too tall does not move every row below', () => {
+  const tallHero = ['hero', 0, 960, hero[3]];
+  const out = compareDumps(dump([hero, features, pricing]), dump([tallHero, ['features', 1020, 700, features[3]], ['pricing', 1720, 600, pricing[3]]]));
+  assert.match(out, /\| hero \| height \| 900 \| 960 \|/);
+  assert.match(out, /\| features \| gap above \| 0 \| 60 \|/, 'the 60px space above features is its own row');
+  assert.doesNotMatch(out, /pricing/, 'pricing sits right under features on both sides');
+});
+
+test('a small round button is not paired with the image layer under it', () => {
+  // The rebuild has the hero image as a block but its button is not one (say, an SVG with no background).
+  const orig = ['hero', 0, 900, ['DIV 680,430,40x40 r20']];
+  const rebuild = ['hero', 0, 900, ['IMG 120,100,1200x700 r0']];
+  const out = compareDumps(dump([orig]), dump([rebuild]));
+  assert.doesNotMatch(out, /\(.*r.*\) \| DIV 680,430 40×40 r20 \| IMG/, 'no radius or size row pairing the button with the image');
+  assert.match(out, /\| hero \| DIV#1 \| DIV 680,430 40×40 r20 \| missing \|/);
+  assert.match(out, /IMG#1 \(rebuild\) \| missing \| IMG 120,100 1200×700 r0 \|/);
+});

@@ -7,7 +7,11 @@
  *   - sections are aligned like a text diff (name and height decide a match),
  *     so one missing or extra section does not shift every section after it;
  *   - blocks inside a section are paired by nearest position and size,
- *     whatever their tag (a Framer DIV may be an IMG in the rebuild).
+ *     whatever their tag (a Framer DIV may be an IMG in the rebuild); a block
+ *     that only overlaps another is paired with it when their sizes are alike,
+ *     so a small round button is not paired with the image under it;
+ *   - where a section starts is compared as the gap above it (from the end of
+ *     the section before), so one section too tall does not move every row below.
  *
  * CLI: roto compare <original> <rebuild> [--tol 4] [--font-tol 0.5] [--radius-tol 1]
  */
@@ -90,9 +94,10 @@ function overlapShare(p, q) {
 
 function pairBlocks(la, lb, maxDistance) {
   const cand = [];
+  const alike = (p, q) => Math.min(p.w * p.h, q.w * q.h) >= 0.25 * Math.max(p.w * p.h, q.w * q.h);
   la.forEach((p, i) => lb.forEach((q, k) => {
     const d = blockDistance(p, q), o = overlapShare(p, q);
-    if (d <= maxDistance || o >= 0.5) cand.push([d * (1 - o / 2), i, k]);
+    if (d <= maxDistance || (o >= 0.5 && alike(p, q))) cand.push([d * (1 - o / 2), i, k]);
   }));
   cand.sort((a, b) => a[0] - b[0]);
   const usedA = new Set(), usedB = new Set(), pairs = [];
@@ -131,12 +136,20 @@ function diffDumps(origText, rebuildText, tolerance = {}) {
   const rows = [];
   const add = (kind, text, gap = null) => rows.push({ kind, text, gap });
   const gapOf = (p, q, fields) => Math.max(0, ...fields.filter((f) => p[f] != null && q[f] != null).map((f) => Math.abs(p[f] - q[f])));
-  for (const [a, b] of alignSections(parseDump(origText), parseDump(rebuildText))) {
+  const A = parseDump(origText), B = parseDump(rebuildText);
+  // The space between the end of the section before (the top of the page for the first) and this one's start.
+  const gapAbove = (list, s) => {
+    const i = list.indexOf(s);
+    return i > 0 ? s.y - (list[i - 1].y + list[i - 1].h) : s.y;
+  };
+  for (const [a, b] of alignSections(A, B)) {
     if (!a || !b) {
       const s = a || b;
       add(a ? 'section-missing' : 'section-extra', `| ${s.name} | section | ${a ? `y${a.y} h${a.h}` : 'missing'} | ${b ? `y${b.y} h${b.h}` : 'missing'} |`);
       continue;
     }
+    const ga = gapAbove(A, a), gb = gapAbove(B, b);
+    if (Math.abs(ga - gb) > tol.pos) add('top', `| ${a.name} | gap above | ${ga} | ${gb} |`, Math.abs(ga - gb));
     if (Math.abs(a.h - b.h) > tol.size) add('height', `| ${a.name} | height | ${a.h} | ${b.h} |`, Math.abs(a.h - b.h));
     const { pairs, missing, extra } = pairBlocks(a.blocks, b.blocks, Math.max(120, a.h * 0.25));
     pairs.sort(([p], [q]) => a.blocks.indexOf(p) - a.blocks.indexOf(q)).forEach(([p, q]) => {

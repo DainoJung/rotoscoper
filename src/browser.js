@@ -39,12 +39,14 @@ async function launch() {
   }
 }
 
-async function openPage(browser, url, { viewport = 'desktop', waitMs = 1500, waitUntil = 'load', beforeGoto = null } = {}) {
+// `storageState` is a Playwright storage state file (cookies and local storage), for pages behind a login.
+async function openPage(browser, url, { viewport = 'desktop', waitMs = 1500, waitUntil = 'load', beforeGoto = null, storageState = null } = {}) {
   const vp = parseViewport(viewport);
   const context = await browser.newContext({
     viewport: { width: vp.width, height: vp.height },
     isMobile: vp.mobile,
     hasTouch: vp.mobile,
+    ...(storageState ? { storageState } : {}),
   });
   const page = await context.newPage();
   if (beforeGoto) beforeGoto(page);

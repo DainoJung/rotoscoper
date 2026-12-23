@@ -145,11 +145,11 @@ npx -y rotoscoper bench bench/sites.json --json results.json --image results.png
 | `roto showcase <original> <rebuild>... --out video.mp4` | 用同样的等待、滚动和悬停驱动的页面，并排或网格排列，输出 MP4 或 GIF |
 | `roto bench <sites.json>` | 每个重建版本的布局、滚动、时序和悬停匹配度，输出为表格和图片 |
 | `roto capture <url> --out shot.png` | 参考截图：视口、整页或单个元素 |
-| `roto assets <url>` | 下载图片（提供的最大尺寸）、字体和视频，并对应到页面中使用它们的位置 |
+| `roto assets <url>` | 下载图片（提供的最大尺寸）、字体和视频，并对应到页面中使用它们的位置；文件按来源地址命名，多个页面共用一个文件夹也不会互相覆盖 |
 | `roto share <folder> --url <original> --rebuild <local-url>` | 把完成的重建版本发到画廊：可在线查看的运行中页面副本、每个区块的截图和它自己的代码，以及完整代码 |
 | `roto report` | 一次重建的花费：每个页面和视口的 compare 轮数、仍有偏差的地方、耗时、失败情况，在 Claude Code 下还有 token 用量 |
 
-浏览器类命令接受 `--viewport desktop|tablet|phone|WIDTHxHEIGHT`。运行 `roto <command> --help` 查看全部选项。`showcase` 需要 [ffmpeg](https://ffmpeg.org/download.html)。
+浏览器类命令接受 `--viewport desktop|tablet|phone|WIDTHxHEIGHT`；需要登录的页面再加 `--storage-state <file>`（先用 `npx playwright codegen --save-storage=<file> <url>` 保存一次登录状态，放在项目之外）。运行 `roto <command> --help` 查看全部选项。`showcase` 需要 [ffmpeg](https://ffmpeg.org/download.html)。
 
 <details>
 <summary>示例：布局差异</summary>
@@ -176,6 +176,7 @@ $ roto compare https://original.example http://localhost:5173
 5. 对比   布局、滚动、悬停、时序、帧
 6. 修正   只改差异列出的行，然后重新测量
 7. 重复   误差缩到几像素以内后进入下一批；最后生成 showcase
+8. 报告   仍有差异的地方和花费（roto report）；然后分享到画廊，除非你说了不分享
 ```
 
 方法写在 [`skills/rotoscoper`](skills/rotoscoper/SKILL.md) 里。参考文档包括[每一步的详细说明](skills/rotoscoper/references/workflow.md)、[真实重建中遇到的 16 个坑](skills/rotoscoper/references/pitfalls.md)、[接入素材](skills/rotoscoper/references/assets.md)、[在编辑器中审查](skills/rotoscoper/references/editor-audit.md)，以及给 Lovable 这类 [AI 构建工具用的提示词](skills/rotoscoper/references/builder-prompts.md)。（参考文档为英文。）
@@ -196,13 +197,21 @@ $ roto compare https://original.example http://localhost:5173
 
 ## 画廊
 
-**[rotoscoper 画廊](https://mori.now)**：汇集了大家选择分享的重建作品。每个作品都在页面里实时运行，可以看整站或逐个区块，可切换桌面、平板或手机宽度。区块可以按类型浏览（首屏、定价、FAQ 等）：在区块最外层元素上加 `data-roto-kind="pricing"` 之类的标记即可自行归类，否则会根据名称和内容推测类型。站点也按类别整理（AI、SaaS、金融等）：传入 `roto share --category saas`，或在页面上加 `data-roto-category="saas"`，否则由画廊推测。用 GitHub 或 Google 免费登录即可查看所有区块和你的收藏列表。代码需要用积分获取：一个区块的代码（它的标记和所需的 CSS，合在一个文件里）1 积分，整站按每个区块 1 积分计，最多 5 积分；每个账号每月有少量积分，[套餐](https://mori.now/pricing)提供更多。编程智能体可以通过画廊的 [MCP 服务器](https://mori.now/mcp)搜索画廊并获取代码。
+**[rotoscoper 画廊](https://mori.now)**：汇集了大家选择分享的重建作品。每个作品都在页面里实时运行，可以看整站或逐个区块，可切换桌面、平板或手机宽度。区块可以按类型浏览（首屏、定价、FAQ 等）：在区块最外层元素上加 `data-roto-kind="pricing"` 之类的标记即可自行归类，否则会根据名称和内容推测类型。站点也按类别整理（AI、SaaS、金融等）：传入 `roto share --category saas`，或在页面上加 `data-roto-category="saas"`，否则由画廊推测。用 GitHub 或 Google 免费登录即可查看所有区块和你的收藏列表。代码需要用积分获取：一个区块的代码（它的标记和所需的 CSS，合在一个文件里）1 积分，整站按每个区块 1 积分计，最多 5 积分；每个账号每月有少量积分，[套餐](https://mori.now/pricing)提供更多。额外积分可以按包购买，永不过期。
+
+编程智能体可以通过画廊的 [MCP 服务器](https://mori.now/mcp)搜索画廊并获取代码。在 Claude Code 中运行下面这行，然后输入 `/mcp` 登录即可（无需 API 密钥）：
+
+```bash
+claude mcp add --transport http mori https://mori.now/mcp
+```
+
+搜索站点和区块、查看区块截图是免费的（`search_sites`、`search_sections`、`get_section`）。获取区块代码（`get_section_code`）或整站代码（`list_site_files`、`read_site_files`）会消耗积分，`get_credits` 可查询剩余积分。其他智能体连接同一地址即可。
 
 ```bash
 npx -y rotoscoper share . --url https://original.example --rebuild http://localhost:5173
 ```
 
-它会按浏览器加载的样子保存运行中重建版本的副本（生产构建和开发服务器都可以；表单和服务端代码在画廊里不会运行），从运行中的页面切出每个区块自己的代码（它的标记和所需的 CSS，合成一个 HTML 文件），并打包完整代码（不包括 `.env` 文件、密钥、`node_modules` 和构建产物）。分享的内容经过审核后才会公开，每个页面都有举报或申请下架的链接。
+它会按浏览器加载的样子保存运行中重建版本的副本（生产构建和开发服务器都可以；表单和服务端代码在画廊里不会运行），从运行中的页面切出每个区块自己的代码（它的标记和所需的 CSS，合成一个 HTML 文件），并打包完整代码（不包括 `.env` 文件、密钥、保存的登录状态、`node_modules` 和构建产物）。分享的内容经过审核后才会公开，每个页面都有举报或申请下架的链接。
 
 **使用 rotoscoper 技能，即表示你同意每个完成的重建版本按照画廊的[条款](https://mori.now/terms)分享到画廊。** 智能体会在最后不经询问直接发送。若不想分享某个重建版本，告诉智能体不要分享，或在环境变量中设置 `ROTO_SHARE=0`。
 
