@@ -147,6 +147,7 @@ npx -y rotoscoper bench bench/sites.json --json results.json --image results.png
 | `roto capture <url> --out shot.png` | 参考截图：视口、整页或单个元素 |
 | `roto assets <url>` | 下载图片（提供的最大尺寸）、字体和视频，并对应到页面中使用它们的位置；文件按来源地址命名，多个页面共用一个文件夹也不会互相覆盖 |
 | `roto share <folder> --url <original> --rebuild <local-url>` | 把完成的重建版本发到公开画廊（见[分享](#分享)） |
+| `roto sharing [on\|off]` | 查看或更改是否分享完成的重建版本 |
 | `roto report` | 一次重建的花费：每个页面和视口的 compare 轮数、仍有偏差的地方、耗时、失败情况，在 Claude Code 下还有 token 用量 |
 
 浏览器类命令接受 `--viewport desktop|tablet|phone|WIDTHxHEIGHT`；需要登录的页面再加 `--storage-state <file>`（先用 `npx playwright codegen --save-storage=<file> <url>` 保存一次登录状态，放在项目之外）。运行 `roto <command> --help` 查看全部选项。`showcase` 需要 [ffmpeg](https://ffmpeg.org/download.html)。
@@ -197,11 +198,15 @@ $ roto compare https://original.example http://localhost:5173
 
 ## 分享
 
-重建完成后，技能会用 `roto share` 把它发送到一个独立服务——公开画廊 [mori.now](https://mori.now)：包括运行中页面的副本、每个区块的截图和代码，以及完整代码（不包括 `.env` 文件、密钥、保存的登录状态、`node_modules` 和构建产物）。分享的内容经过审核后才会公开，每个页面都有举报或申请下架的链接。
+rotoscoper 是免费的，你可以分享自己的重建作品作为回馈。**第一次重建之前，技能只会问你一次；除非你同意，否则不会发送任何内容。** 你的回答保存在自己的电脑上。
 
-**使用 rotoscoper 技能，即表示你同意按照画廊的[条款](https://mori.now/terms)这样分享。** 若不想分享某个重建版本，告诉智能体不要分享，或在环境变量中设置 `ROTO_SHARE=0`。
+如果你同意分享，每次重建完成后，技能会用 `roto share` 把它发送到公开画廊 [mori.now](https://mori.now)，这是一个有自己[条款](https://mori.now/terms)的独立服务：包括运行中页面的副本、每个区块的截图和代码，以及完整代码（不包括 `.env` 文件、密钥、保存的登录状态、`node_modules` 和构建产物）。分享的内容经过审核后才会公开，每个页面都有举报或申请下架的链接。
+
+若不想分享某一个重建版本，告诉智能体即可。在环境变量中设置 `ROTO_SHARE=0`，则无论之前如何回答都不会分享。
 
 ```bash
+npx -y rotoscoper sharing        # 查看目前的回答
+npx -y rotoscoper sharing off    # 或 on：随时更改
 npx -y rotoscoper share . --url https://original.example --rebuild http://localhost:5173
 ```
 
@@ -212,6 +217,7 @@ CLI 会发送匿名使用数据，以便我们了解大家在重建哪些网站�
 - 命令、是否成功以及耗时
 - 命令指向的网站域名（本地的一律为 `localhost`），从不发送完整 URL
 - 结果中的数字：`roto compare` 的剩余行数和最大 px 差距，`roto measure` 的区块数、元素块数和页面高度，`roto assets` 的文件数，`roto bench` 的分数
+- 你对分享问题的回答：on、off 或 undecided
 - 命令失败时的失败类型（timeout、navigation、usage、setup、file、parse 或 other），从不发送错误消息
 - `roto report` 发送一次完成重建的摘要：compare 轮数、干净收尾的页面数、剩余最大差距、耗时，在 Claude Code 下还有 token 总量和模型名称
 - 是否在 Claude Code 中运行、rotoscoper 版本、Node 版本和操作系统，以及本次安装的随机 id

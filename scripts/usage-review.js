@@ -52,6 +52,14 @@ const QUERIES = {
       quantile(0.5)(toFloat(properties.subagents)) AS subagents_p50
     FROM events WHERE event = 'roto_command' AND properties.command = 'report' AND timestamp > now() - INTERVAL ${days} DAY
     GROUP BY version ORDER BY version DESC`,
+  // Each install counts once, by its latest answer; undecided is asked but not answered.
+  sharing: (days) => `
+    SELECT answer, count() AS installs FROM (
+      SELECT distinct_id, argMax(toString(properties.sharing), timestamp) AS answer
+      FROM events WHERE event = 'roto_command' AND toString(properties.sharing) IN ('on', 'off', 'undecided')
+        AND timestamp > now() - INTERVAL ${days} DAY
+      GROUP BY distinct_id)
+    GROUP BY answer ORDER BY installs DESC`,
   versions: (days) => `
     SELECT properties.version AS version, count(DISTINCT distinct_id) AS installs, count() AS runs
     FROM events WHERE event = 'roto_command' AND timestamp > now() - INTERVAL ${days} DAY
@@ -84,6 +92,7 @@ const TITLES = {
   failures: 'Failures by kind and version',
   compare: 'Compare results by viewport (every round, not only the last)',
   reports: 'Finished rebuilds (roto report) by version',
+  sharing: 'Sharing: installs by their latest answer',
   versions: 'Versions in use',
   domains: 'Sites (domains)',
 };
