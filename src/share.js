@@ -121,12 +121,30 @@ async function describeSections(page, paths) {
       if (count('blockquote') >= 1 || (text.match(/[“”"]/g) || []).length >= 4) return 'testimonials';
       return null;
     }
+    // A heading's words as they are seen: lines split into blocks or by <br>, and words set apart by a gap or an icon, hold
+    // no space in the markup. Letters split into elements of their own sit side by side, so they stay one word.
+    function wordsOf(heading) {
+      const walk = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+      let out = '', last = null;
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        if (!n.data.trim()) { out += ' '; continue; }
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+        if (!rects.length) continue;
+        const first = rects[0];
+        if (last && (first.left - last.right > first.height * 0.15 || first.left <= last.left || first.left < last.right - first.height * 0.3)) out += ' ';
+        out += n.data;
+        last = rects[rects.length - 1];
+      }
+      return (last ? out : heading.textContent).replace(/\s+/g, ' ').trim();
+    }
     return list.map((p) => {
       const s = p.reduce((e, n) => (e ? e.children[n] : null), document.body);
       if (!s) return null;
       const r = s.getBoundingClientRect();
       const heading = s.querySelector('h1, h2, h3');
-      const words = heading ? heading.textContent.replace(/\s+/g, ' ').trim() : '';
+      const words = heading ? wordsOf(heading) : '';
       const name = s.getAttribute('data-framer-name') || s.getAttribute('aria-label') || words || s.id || s.tagName.toLowerCase();
       const kind = (s.getAttribute('data-roto-kind') || '').trim().toLowerCase() || null;
       return { name: name.slice(0, 60), y: Math.round(r.top + scrollY), h: Math.round(r.height), path: p, kind, guess: guessKind(s) };

@@ -194,6 +194,24 @@ test('sections the agent marked are the sections, with its kinds; the rest get a
   }
 });
 
+test('a section is named by its heading as it is seen: a new line or an icon is a space, split letters are not', async () => {
+  const headings = [
+    ['<h1><span style="display:block">Where<i style="display:inline-block;width:40px;height:30px"></i>teams</span><span style="display:block">find designs</span></h1>', 'Where teams find designs'],
+    ['<h2 style="text-align:center"><span style="display:block">One library</span><span style="display:block">for all</span></h2>', 'One library for all'],
+    ['<h2>Find what works.<br>Design next.</h2>', 'Find what works. Design next.'],
+    ['<h2 style="display:flex;gap:.25em"><span>Built</span><span>fast</span></h2>', 'Built fast'],
+    [`<h2>${[...'Moving'].map((l, i) => `<span style="display:inline-block;transform:translateY(${i * 12}px)">${l}</span>`).join('')} <b>type</b>, un<em>broken</em></h2>`, 'Moving type, unbroken'],
+    ['<h2>Shown<span style="display:none">hidden</span></h2>', 'Shown'],
+    ['<h2 style="display:none">Not drawn</h2>', 'Not drawn'],
+  ];
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    await page.setContent(`<body style="margin:0"><main>${headings.map(([h]) => `<section data-roto-kind="other" style="height:400px">${h}</section>`).join('')}</main></body>`);
+    assert.deepStrictEqual((await sectionsOf(page, null)).map((s) => s.name), headings.map(([, name]) => name));
+  } finally { await browser.close(); }
+});
+
 test('each section is cut out with only its own CSS, its markup in its ancestors, and its URLs from the site root', async () => {
   const site = tmp();
   write(site, 'index.html', `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Cut</title><link rel="stylesheet" href="/css/site.css"></head>
