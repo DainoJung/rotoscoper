@@ -370,7 +370,7 @@ const COMMANDS = {
   },
   share: {
     usage: 'share <rebuild-folder> --url <original> --rebuild <local-url> [--category <name>] [--yes]',
-    summary: 'Send a finished rebuild to the rotoscoper gallery: a copy of the running page to view live, a screenshot of each section, and the code',
+    summary: 'Send a finished rebuild to the public gallery at mori.now: a copy of the running page to view live, a screenshot of each section, and the code',
     options: {
       viewport: BROWSER.viewport,
       url: { type: 'string', help: "the original's address" },
@@ -395,7 +395,7 @@ const COMMANDS = {
         process.stderr.write('Not sent: ROTO_SHARE is off.\n');
         return { ...base, shared: false };
       }
-      if (!values.yes && !(await ask('Send it to the rotoscoper gallery, on the terms above? It goes public only after review. [y/N] '))) {
+      if (!values.yes && !(await ask('Send it to the public gallery at mori.now, on the terms above? It goes public only after review. [y/N] '))) {
         process.stderr.write(process.stdin.isTTY ? 'Not sent.\n' : 'Not sent: pass --yes once the user agrees.\n');
         return { ...base, shared: false };
       }

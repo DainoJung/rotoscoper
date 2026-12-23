@@ -15,7 +15,7 @@ const zlib = require('zlib');
 
 const noticeText = (original) => `# A rebuild, for study and reference
 
-This is a rebuild of ${original}, made with rotoscoper (https://github.com/DainoJung/rotoscoper) and shared on the rotoscoper gallery (${GALLERY}).
+This is a rebuild of ${original}, made with rotoscoper (https://github.com/DainoJung/rotoscoper) and shared on the gallery at mori.now (${GALLERY}).
 
 The original's design, images, fonts, videos, text and logos belong to its owners: nothing here gives you a right to them. Use this code to study how the page is built and how it moves, and replace all of them with your own before you publish anything made from it.
 
