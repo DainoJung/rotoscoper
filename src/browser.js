@@ -24,7 +24,7 @@ function parseViewport(value = 'desktop') {
 function installChromium() {
   const cli = path.join(path.dirname(require.resolve('playwright/package.json')), 'cli.js');
   process.stderr.write('Downloading Chromium for the first run…\n');
-  const r = spawnSync(process.execPath, [cli, 'install', 'chromium'], { stdio: ['ignore', 'inherit', 'inherit'] });
+  const r = spawnSync(process.execPath, [cli, 'install', 'chromium'], { stdio: ['ignore', 2, 2] });
   if (r.status !== 0) throw new Error('Could not download Chromium: run `npx playwright install chromium` and try again');
 }
 
@@ -39,8 +39,19 @@ async function launch() {
   }
 }
 
+// Takes what a selector names out of every page of the context. Before the page's own scripts, so a banner that comes up
+// later never shows; a sheet made in script passes a strict CSP.
+async function hideOnLoad(context, hide) {
+  if (!hide) return;
+  await context.addInitScript((css) => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  }, `${hide}{display:none!important}`);
+}
+
 // `storageState` is a Playwright storage state file (cookies and local storage), for pages behind a login.
-async function openPage(browser, url, { viewport = 'desktop', waitMs = 1500, waitUntil = 'load', beforeGoto = null, storageState = null } = {}) {
+async function openPage(browser, url, { viewport = 'desktop', waitMs = 1500, waitUntil = 'load', beforeGoto = null, storageState = null, hide = null } = {}) {
   const vp = parseViewport(viewport);
   const context = await browser.newContext({
     viewport: { width: vp.width, height: vp.height },
@@ -48,6 +59,7 @@ async function openPage(browser, url, { viewport = 'desktop', waitMs = 1500, wai
     hasTouch: vp.mobile,
     ...(storageState ? { storageState } : {}),
   });
+  await hideOnLoad(context, hide);
   const page = await context.newPage();
   if (beforeGoto) beforeGoto(page);
   await page.goto(url, { waitUntil, timeout: 60000 });
@@ -70,4 +82,4 @@ async function withPages(urls, options, fn) {
   }
 }
 
-module.exports = { VIEWPORTS, parseViewport, launch, openPage, withPages };
+module.exports = { VIEWPORTS, parseViewport, launch, hideOnLoad, openPage, withPages };

@@ -214,7 +214,7 @@ test('a section is named by its heading as it is seen: a new line or an icon is 
 
 test('each section is cut out with only its own CSS, its markup in its ancestors, and its URLs from the site root', async () => {
   const site = tmp();
-  write(site, 'index.html', `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Cut</title><link rel="stylesheet" href="/css/site.css"></head>
+  write(site, 'index.html', `<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><title>Cut</title><link rel="stylesheet" href="/css/site.css"></head>
 <body class="theme"><main class="page"><div class="wrap" data-x="1">
 <section id="alpha" class="block" data-roto-kind="hero"><h2 class="alpha-title">Alpha</h2><a class="alpha-link" href="more.html">More</a><img src="img/a.svg" srcset="img/a.svg 1x, img/a2.svg 2x" alt=""><script>window.cut = 1</script></section>
 </div>
@@ -254,7 +254,7 @@ body { margin: 0; color: var(--ink); }
     const alpha = fs.readFileSync(path.join(out, 'section-0.html'), 'utf8');
     const beta = fs.readFileSync(path.join(out, 'section-1.html'), 'utf8');
     const style = alpha.match(/<style>([\s\S]*)<\/style>/)[1];
-    assert.match(alpha, /^<!doctype html>\n<!-- Alpha from a rotoscoper rebuild of https:\/\/example\.com\/\. For study and reference[^]*Motion scripts, if any, are in the site's code\. -->\n<html lang="en">/);
+    assert.match(alpha, /^<!doctype html>\n<!-- Alpha from a rotoscoper rebuild of https:\/\/example\.com\/\. For study and reference[^]*Motion scripts, if any, are in the site's code\. -->\n<html lang="en" data-theme="light">/);
     assert.match(style, /#alpha \{/);
     assert.match(style, /\.page \.wrap \.alpha-title \{/, 'a rule that reaches the section through its ancestors is kept');
     assert.doesNotMatch(style, /#beta|beta-title/, "the other section's rules are left out");
@@ -271,8 +271,8 @@ body { margin: 0; color: var(--ink); }
     assert.doesNotMatch(style, /\.\.\//);
     assert.match(style, /:root \{ --ink: #111; \}/);
     assert.match(style, /body \{ margin: 0px; color: var\(--ink\); \}/);
-    assert.match(alpha, /<body class="theme">\n<main class="page"><div class="wrap"><section id="alpha"/, "its ancestors come as empty wrappers with only their id and class");
-    assert.doesNotMatch(alpha, /<script|window\.cut|data-x|<section id="beta"/);
+    assert.match(alpha, /<body class="theme">\n<main class="page"><div class="wrap" data-x="1"><section id="alpha"/, "its ancestors come as empty wrappers with only what CSS selects them by");
+    assert.doesNotMatch(alpha, /<script|window\.cut|<section id="beta"/);
     assert.match(alpha, /href="\/more\.html"/);
     assert.match(alpha, /src="\/img\/a\.svg" srcset="\/img\/a\.svg 1x, \/img\/a2\.svg 2x"/);
     assert.match(beta, /#beta \{/);
@@ -299,6 +299,41 @@ body { margin: 0; color: var(--ink); }
     } finally {
       LIMITS.sectionCode = limit;
     }
+  } finally {
+    server.close();
+  }
+});
+
+test("the skill's working material stays out of the code, and a project's own spec/ stays in", () => {
+  const dir = tmp();
+  for (const rel of ['index.html', 'spec/app.spec.js', 'src/spec/x.js']) write(dir, rel);
+  assert.deepStrictEqual(codeFiles(dir), ['index.html', 'spec/app.spec.js', 'src/spec/x.js']);
+  write(dir, 'spec/.roto/runs.jsonl');
+  assert.deepStrictEqual(codeFiles(dir), ['index.html', 'src/spec/x.js']);
+});
+
+test('files the page asks for only later are in the live copy when it serves them as they are', async () => {
+  const dir = tmp();
+  write(dir, 'index.html', '<title>x</title><section data-roto-kind="hero" style="height:400px">hi</section>');
+  write(dir, 'public/slides/2 b.webp', 'later');
+  write(dir, 'js/scene.js', 'export const scene = 2;');
+  write(dir, 'js/changed.js', 'export const source = 1;');
+  write(dir, 'package.json', '{}');
+  write(dir, 'spec/.roto/runs.jsonl');
+  write(dir, 'spec/shot.png', 'shot');
+  const server = http.createServer((req, res) => {
+    const name = decodeURIComponent(req.url);
+    const file = [path.join(dir, name), path.join(dir, 'public', name)].find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
+    if (name === '/' || !file) return res.writeHead(200, { 'content-type': 'text/html' }).end(fs.readFileSync(path.join(dir, 'index.html')));
+    res.writeHead(200, { 'content-type': 'image/webp' });
+    res.end(name === '/js/changed.js' ? 'transformed' : fs.readFileSync(file));
+  });
+  await new Promise((r) => server.listen(0, r));
+  try {
+    const m = await buildPack({ dir, original: 'https://example.com/', rebuild: `http://localhost:${server.address().port}/`, out: path.join(tmp(), 'pack'), settleMs: 50, lookup: false });
+    const paths = m.site.files.map((f) => f.path);
+    assert.ok(paths.includes('/slides/2%20b.webp') && paths.includes('/js/scene.js'), paths.join(' '));
+    assert.ok(!paths.some((p) => /changed|package|spec/.test(p)), paths.join(' '));
   } finally {
     server.close();
   }

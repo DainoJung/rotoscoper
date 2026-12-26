@@ -32,9 +32,11 @@ async function imageInventory(opts = {}) {
     return [...out, cur.trim()];
   };
 
+  // As the browser reads it: an address runs to the next space, so a comma inside it (imgix's auto=format,compress) is part of it.
+  const candidates = (srcset) => [...String(srcset || '').matchAll(/[\s,]*(\S*[^\s,])(?:,+(?=\s|$)|\s+([^\s,]+)?[^,]*(?:,|$)|$)/g)].map((m) => [m[1], m[2]]);
+
   const largest = (srcset) => {
-    const list = [...String(srcset || '').matchAll(/\s*([^\s,][^\s]*?)(?:\s+([\d.]+[wx]))?\s*(?:,|$)/g)]
-      .map((m) => [m[1], m[2]]).filter((c) => c[0] && !c[0].startsWith('data:'));
+    const list = candidates(srcset).filter((c) => !c[0].startsWith('data:'));
     if (!list.length) return null;
     const size = (d) => (d && /^[\d.]+[wx]$/.test(d) ? parseFloat(d) * (d.endsWith('x') ? 1000 : 1) : 1);
     return list.reduce((a, b) => (size(b[1]) > size(a[1]) ? b : a))[0];
@@ -86,7 +88,7 @@ async function imageInventory(opts = {}) {
       if (src) add(src, { ...base(), kind: 'img', fit: st.objectFit, position: st.objectPosition, role: role(r, st, src, e.alt), natural: null });
       const pic = e.parentElement && e.parentElement.tagName === 'PICTURE' ? e.parentElement : null;
       if (pic) for (const s of pic.querySelectorAll('source')) {
-        const first = (s.getAttribute('srcset') || '').split(',')[0].trim().split(' ')[0];
+        const first = (candidates(s.getAttribute('srcset'))[0] || [])[0];
         if (first) add(first, { ...base(), kind: 'picture-source', media: s.getAttribute('media'), fit: st.objectFit, position: st.objectPosition, role: role(r, st, first, e.alt), natural: null });
       }
       continue;

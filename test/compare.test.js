@@ -63,3 +63,17 @@ test('a small round button is not paired with the image layer under it', () => {
   assert.match(out, /\| hero \| DIV#1 \| DIV 680,430 40×40 r20 \| missing \|/);
   assert.match(out, /IMG#1 \(rebuild\) \| missing \| IMG 120,100 1200×700 r0 \|/);
 });
+
+test('two radii past half the short side are the same pill, and a rounder card is still a difference', () => {
+  const pill = (r, card = 24) => ['hero', 0, 900, [`A 600,200,240x52 r${r}`, `DIV 100,400,540x360 r${card}`]];
+  assert.strictEqual(compareDumps(dump([pill(999)]), dump([pill(33554400)])), 'No differences above tolerance.');
+  assert.match(compareDumps(dump([pill(999)]), dump([pill(999, 32)])), /\(r\)/);
+  assert.match(compareDumps(dump([pill(999)]), dump([pill(8)])), /\(r\)/);
+});
+
+test('a heading in another weight or optical size is a difference, and a dump from before they were written is not', () => {
+  const h = (font) => dump([['hero', 0, 900, [`H1 120,96,900x64 r0 fs56px lh60px ls-1.5px${font} "Make it move"`]]]);
+  assert.match(compareDumps(h(' wt600 fvopsz=30'), h(' wt600')), /\(fv\)/);
+  assert.match(compareDumps(h(' wt600'), h(' wt500')), /\(wt\)/);
+  assert.strictEqual(compareDumps(h(''), h(' wt500 fvopsz=30')), 'No differences above tolerance.');
+});

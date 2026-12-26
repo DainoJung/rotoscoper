@@ -17,7 +17,7 @@
  */
 const { iou } = require('./element-match.js');
 
-async function hoverProbe(page, { scrollY, x, y, settleMs = 1200, maxNodes = 80, minRadius = 16, minWidth = 150 }) {
+async function hoverProbe(page, { scrollY, x, y, settleMs = 1200, maxNodes = 80, minRadius = 8, minWidth = 150 }) {
   await page.evaluate((yy) => window.scrollTo(0, yy), scrollY);
   await page.mouse.move(5, 5);
   await page.waitForTimeout(settleMs);
@@ -39,7 +39,9 @@ async function hoverProbe(page, { scrollY, x, y, settleMs = 1200, maxNodes = 80,
     const walk = (e, path) => {
       if (Object.keys(out).length >= maxNodes) return;
       const s = getComputedStyle(e);
-      out[path] = [path, e.tagName, s.transform.slice(0, 50), s.opacity, s.backgroundColor,
+      // scale, rotate and translate are properties of their own beside transform (Tailwind 4 writes them).
+      const own = ['translate', 'rotate', 'scale'].filter((p) => s[p] && s[p] !== 'none').map((p) => `${p}(${s[p]})`);
+      out[path] = [path, e.tagName, [s.transform.slice(0, 50), ...own].join(' '), s.opacity, s.backgroundColor,
         s.color, s.boxShadow.slice(0, 40), s.filter].join('|');
       [...e.children].forEach((c, i) => walk(c, `${path}.${i}`));
     };
@@ -77,7 +79,7 @@ async function hoverProbe(page, { scrollY, x, y, settleMs = 1200, maxNodes = 80,
  * transform, opacity, background, color, shadow, filter, or presence for an
  * element that appears or goes.
  */
-async function hoverEffects(page, { scrollY, x, y, region = null, settleMs = 1200, minRadius = 16, minWidth = 150, maxNodes = 200 }) {
+async function hoverEffects(page, { scrollY, x, y, region = null, settleMs = 1200, minRadius = 8, minWidth = 150, maxNodes = 200 }) {
   await page.evaluate((yy) => window.scrollTo(0, yy), scrollY);
   await page.mouse.move(5, 5);
   await page.waitForTimeout(settleMs);
@@ -98,6 +100,15 @@ async function hoverEffects(page, { scrollY, x, y, region = null, settleMs = 120
       return r.width >= 4 && r.height >= 4 && cx >= region.x && cx <= region.x + region.w && cy >= region.y && cy <= region.y + region.h
         && r.width <= region.w * 1.1 && r.height <= region.h * 1.1;
     };
+    // One matrix for translate, rotate, scale and transform together, so a page that uses one matches a page that uses another.
+    const whole = (e, s) => {
+      if ([s.translate, s.rotate, s.scale].every((v) => !v || v === 'none')) return s.transform;
+      const px = (v, i) => (/^-?[\d.]+%$/.test(v) ? `${(parseFloat(v) / 100) * (i ? e.offsetHeight : e.offsetWidth)}px` : /^-?[\d.]+px$/.test(v) ? v : '0px');
+      const t = s.translate && s.translate !== 'none' ? `translate(${s.translate.split(' ').slice(0, 2).map(px).join(',')})` : '';
+      const r = s.rotate && /^-?[\d.]+deg$/.test(s.rotate) ? `rotate(${s.rotate})` : '';
+      const k = s.scale && s.scale !== 'none' ? `scale(${s.scale.split(' ').slice(0, 2).join(',')})` : '';
+      return new DOMMatrix(`${t} ${r} ${k} ${s.transform === 'none' ? '' : s.transform}`.trim() || 'none').toString();
+    };
     const nodes = {};
     let next = document.querySelectorAll('[data-roto-hover]').length;
     for (const e of document.body.querySelectorAll('*')) {
@@ -111,7 +122,7 @@ async function hoverEffects(page, { scrollY, x, y, region = null, settleMs = 120
       nodes[id] = {
         rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
         shown: s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0,
-        transform: s.transform, opacity: s.opacity, background: s.backgroundColor, color: s.color, shadow: s.boxShadow, filter: s.filter,
+        transform: whole(e, s), opacity: s.opacity, background: s.backgroundColor, color: s.color, shadow: s.boxShadow, filter: s.filter,
       };
     }
     return { region, nodes };
@@ -184,4 +195,15 @@ function hoverScore(original, rebuild, tol = 4) {
   return { total: original.length, matched };
 }
 
-module.exports = { hoverProbe, hoverEffects, hoverScore, matrix };
+// What the point lands on, so a miss is not read as "this has no hover".
+function underPoint(page, { x, y }) {
+  return page.evaluate(([px, py]) => {
+    const el = document.elementFromPoint(px, py);
+    if (!el) return 'nothing (outside the page)';
+    const control = el.closest('a, button, [role=button], input, select, summary, label');
+    const said = (e) => `<${e.localName}${e.id ? `#${e.id}` : ''}> "${(e.getAttribute('aria-label') || e.innerText || e.getAttribute('alt') || '').replace(/\s+/g, ' ').trim().slice(0, 40)}"`;
+    return control ? said(control) : `${said(el)}, which is not in a link or button`;
+  }, [x, y]);
+}
+
+module.exports = { underPoint, hoverProbe, hoverEffects, hoverScore, matrix };

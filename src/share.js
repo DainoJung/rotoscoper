@@ -21,10 +21,10 @@ The original's design, images, fonts, videos, text and logos belong to its owner
 
 Terms: ${TERMS}
 `;
-const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.nuxt', '.output', '.svelte-kit', '.vercel', '.netlify', '.turbo', '.cache', '.parcel-cache', 'dist', 'build', 'out', 'coverage', '.roto-share', '.claude', '.idea', '.vscode']);
+const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.nuxt', '.output', '.svelte-kit', '.vercel', '.netlify', '.turbo', '.cache', '.parcel-cache', 'dist', 'build', 'out', 'coverage', '.roto-share', '.roto', '.claude', '.idea', '.vscode']);
 const SECRET = [/^\.env(\..*)?$/, /\.(pem|key|p12|pfx|keystore|jks)$/i, /^id_(rsa|ed25519|ecdsa|dsa)/, /^\.npmrc$/, /^\.netrc$/, /^\.pypirc$/, /credentials.*\.json$/i, /secrets?\.(json|ya?ml|toml)$/i, /service-account.*\.json$/i, /^\.dev\.vars$/, /auth\.json$/i, /storage-?state.*\.json$/i, /^cookies?\.(json|txt)$/i, /\.sqlite3?$/, /\.db$/, /^\.DS_Store$/];
 const KEEP = [/^\.env\.example$/, /^\.env\.sample$/];
-const LIMITS = { code: 60 * 2 ** 20, sections: 30, source: 300 * 1024, sources: 8 * 2 ** 20, siteFiles: 3000, siteFile: 25 * 2 ** 20, logo: 256 * 1024, sectionCode: 512 * 1024 };
+const LIMITS = { code: 60 * 2 ** 20, sections: 30, source: 300 * 1024, sources: 8 * 2 ** 20, siteFiles: 3000, siteFile: 25 * 2 ** 20, live: 120 * 2 ** 20, logo: 256 * 1024, sectionCode: 512 * 1024 };
 
 const isSecret = (name) => !KEEP.some((r) => r.test(name)) && SECRET.some((r) => r.test(name));
 const skipped = (rel) => rel.split('/').some((part, i, all) => (i < all.length - 1 ? SKIP_DIRS.has(part) : isSecret(part)));
@@ -43,8 +43,13 @@ function walk(dir, rel = '') {
   });
 }
 
+// The skill keeps its working material (the original's scripts and screenshots, measurements, notes) in spec/, beside the run
+// log in spec/.roto. A spec/ with no run log is the project's own, such as its tests.
+const isMaterial = (dir) => fs.existsSync(path.join(dir, 'spec', '.roto'));
+
 function codeFiles(dir) {
-  const listed = gitFiles(dir) || walk(dir);
+  const material = isMaterial(dir);
+  const listed = (gitFiles(dir) || walk(dir)).filter((rel) => !(material && rel.startsWith('spec/')));
   return listed.filter((rel) => !skipped(rel) && fs.existsSync(path.join(dir, rel)) && fs.statSync(path.join(dir, rel)).isFile()).sort();
 }
 
@@ -101,6 +106,8 @@ async function sectionsOf(page, sectionSelector) {
   const overlap = (a, b) => Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
   const mine = found.slice(0, own.length).filter(Boolean);
   const rest = found.slice(own.length).filter((s) => s && !mine.some((m) => overlap(m, s) > Math.min(m.h, s.h) * 0.5));
+  const low = mine.filter((s) => s.h < 120);
+  if (low.length) process.stderr.write(`Marked, but under 120px high, so not a section of its own: ${low.map((s) => `${s.name} (${s.h}px)`).join(', ')}\n`);
   const sections = [...mine, ...rest].filter((s) => s.h >= 120).sort((a, b) => a.y - b.y).slice(0, LIMITS.sections);
   if (sections[0] && !sections[0].guess) sections[0].guess = 'hero';
   return sections;
@@ -367,7 +374,7 @@ function cutSection({ path, name, original }) {
   }
   const shell = (n) => {
     const e = inert.createElement(n.localName);
-    for (const a of ['id', 'class']) if (n.getAttribute(a)) e.setAttribute(a, n.getAttribute(a));
+    for (const { name: a, value } of n.attributes) if (value.length <= 200 && (a === 'id' || a === 'class' || /^data-(?!roto-)/.test(a))) e.setAttribute(a, value);
     return e;
   };
   let markup;
@@ -383,12 +390,14 @@ function cutSection({ path, name, original }) {
   }
 
   const attr = (k, v) => (v ? ` ${k}="${String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : '');
+  // Themes often hang on <html data-theme="light">, and the kept rules select by it.
+  const themed = (e) => [...e.attributes].filter((a) => /^data-(?!roto-)/.test(a.name) && a.value.length <= 200).map((a) => ` ${a.name}="${a.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`).join('');
   const text = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const notice = `${name} from a rotoscoper rebuild of ${original}. For study and reference: replace the original's images, fonts, text and logos before you publish. Motion scripts, if any, are in the site's code.`.replace(/-(?=-)/g, '- ');
   return [
     `<!doctype html>`,
     `<!-- ${notice} -->`,
-    `<html${attr('lang', html.getAttribute('lang'))}${attr('class', html.getAttribute('class'))}>`,
+    `<html${attr('lang', html.getAttribute('lang'))}${attr('class', html.getAttribute('class'))}${themed(html)}>`,
     `<head>`,
     `<meta charset="utf-8">`,
     `<meta name="viewport" content="width=device-width,initial-scale=1">`,
@@ -396,7 +405,7 @@ function cutSection({ path, name, original }) {
     ...links.map((href) => `<link rel="stylesheet"${attr('href', href)}>`),
     `<style>\n${css}\n</style>`,
     `</head>`,
-    `<body${attr('id', body.getAttribute('id'))}${attr('class', body.getAttribute('class'))}>`,
+    `<body${attr('id', body.getAttribute('id'))}${attr('class', body.getAttribute('class'))}${themed(body)}>`,
     markup,
     `</body>`,
     `</html>`,
@@ -443,7 +452,43 @@ function withoutOrigin(buf, type, origin) {
   return Buffer.from(text, 'utf8');
 }
 
-async function snapshot(context, page, rebuild, out) {
+// Files a page asks for only later (another carousel slide, a scene that comes up after a minute, a video not played yet)
+// never show up in one load and one scroll. Any file of the project that the running page serves byte for byte at its own
+// path is part of the live copy too. A dev server's transformed modules and a fallback page don't match, so they stay out.
+const SERVED = /\.(avif|webp|png|jpe?g|gif|svg|ico|mp4|webm|mov|m4v|mp3|m4a|wav|ogg|woff2?|ttf|otf|glb|gltf|hdr|ktx2|bin|wasm|riv|lottie|vtt|css|m?js|json)$/i;
+const NOT_SERVED = /(^|\/)(package(-lock)?|tsconfig[^/]*|composer|vercel|components)\.json$|(^|\/)[^/]*\.config\.m?js$/i;
+
+async function unseenFiles(context, dir, listed, rebuild, seen, budget) {
+  const files = [], left = [];
+  let total = 0;
+  const base = new URL('.', new URL(rebuild)).href;
+  const known = new Set([...seen.values()].map((e) => decodeURIComponent(e.path.split('?')[0])));
+  const ask = async (rel) => {
+    const own = fs.readFileSync(path.join(dir, rel));
+    if (own.length > LIMITS.siteFile) return;
+    for (const at of new Set([rel.replace(/^(public|static)\//, ''), rel])) {
+      const url = new URL(at.split('/').map(encodeURIComponent).join('/'), base);
+      if (known.has(decodeURIComponent(url.pathname))) return;
+      const res = await context.request.get(url.href, { failOnStatusCode: false, maxRedirects: 0 }).catch(() => null);
+      if (!res || res.status() !== 200 || !own.equals(await res.body())) continue;
+      if (total + own.length > budget || seen.size + files.length >= LIMITS.siteFiles) {
+        left.push(rel);
+        return;
+      }
+      total += own.length;
+      files.push({ path: url.pathname, type: (res.headers()['content-type'] || 'application/octet-stream').split(';')[0].trim(), body: own });
+      return;
+    }
+  };
+  const queue = listed.filter((rel) => SERVED.test(rel) && !NOT_SERVED.test(rel));
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (queue.length) await ask(queue.shift());
+  }));
+  if (left.length) process.stderr.write(`${left.length} files the page did not load are left out of the live copy, which is at its size limit: ${left.slice(0, 5).join(', ')}${left.length > 5 ? ', ...' : ''}\n`);
+  return files.sort((a, b) => (a.path < b.path ? -1 : 1));
+}
+
+async function snapshot(context, page, rebuild, out, { dir = null, listed = [] } = {}) {
   const origin = new URL(rebuild).origin;
   const seen = new Map();
   page.on('response', (res) => {
@@ -492,6 +537,13 @@ async function snapshot(context, page, rebuild, out) {
     const key = keyOf(id);
     fs.writeFileSync(path.join(out, 'site', key), body);
     files.push({ path: id, key, type, size: body.length });
+  }
+  const budget = LIMITS.live - files.reduce((n, f) => n + f.size, 0);
+  for (const f of dir ? await unseenFiles(context, dir, listed, rebuild, seen, budget) : []) {
+    const body = withoutOrigin(f.body, f.type, origin);
+    const key = keyOf(f.path);
+    fs.writeFileSync(path.join(out, 'site', key), body);
+    files.push({ path: f.path, key, type: f.type, size: body.length });
   }
   return { entry, files };
 }
@@ -649,7 +701,7 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
   try {
     const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile, hasTouch: vp.mobile });
     const page = await context.newPage();
-    site = await snapshot(context, page, rebuild, out);
+    site = await snapshot(context, page, rebuild, out, { dir, listed });
     title = (await page.title()).slice(0, 120);
     const own = await page.evaluate(READ_HEAD);
     const marked = await page.evaluate(() => (document.querySelector('[data-roto-category]') || { getAttribute: () => null }).getAttribute('data-roto-category'));

@@ -16,7 +16,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { launch, parseViewport } = require('./browser.js');
+const { launch, hideOnLoad, parseViewport } = require('./browser.js');
 
 const DEFAULT_STEPS = 'wait 3000; scroll end; wait 1200';
 
@@ -137,7 +137,7 @@ async function record(context, page, dir, vp) {
   return { cdp, frames, still };
 }
 
-async function showcase(urls, { labels, viewport = 'desktop', steps = DEFAULT_STEPS, speed = 700, grid = null, fps = 30, width = 1920, out }) {
+async function showcase(urls, { labels, viewport = 'desktop', steps = DEFAULT_STEPS, speed = 700, grid = null, fps = 30, width = 1920, hide = null, out }) {
   if (urls.length < 2) throw new Error('showcase needs at least two URLs');
   const names = labels && labels.length ? labels : urls.map((u, i) => (i === 0 ? 'Original' : new URL(u).host));
   if (names.length !== urls.length) throw new Error(`--labels has ${names.length} names for ${urls.length} URLs`);
@@ -149,6 +149,7 @@ async function showcase(urls, { labels, viewport = 'desktop', steps = DEFAULT_ST
   try {
     const panes = await Promise.all(urls.map(async (url, i) => {
       const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile, hasTouch: vp.mobile });
+      await hideOnLoad(context, hide);
       const page = await context.newPage();
       const dir = path.join(work, String(i));
       fs.mkdirSync(dir);
