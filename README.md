@@ -182,7 +182,7 @@ $ roto compare https://original.example http://localhost:5173
 8. Report    what still differs and what it took (roto report); then share it to the gallery, unless you said not to
 ```
 
-The method lives in [`skills/rotoscoper`](skills/rotoscoper/SKILL.md). Its references cover [each step in depth](skills/rotoscoper/references/workflow.md), [16 pitfalls met in real rebuilds](skills/rotoscoper/references/pitfalls.md), [wiring up assets](skills/rotoscoper/references/assets.md), [auditing in the editor](skills/rotoscoper/references/editor-audit.md), and [prompts for AI builders](skills/rotoscoper/references/builder-prompts.md) like Lovable.
+The method lives in [`skills/rotoscoper`](skills/rotoscoper/SKILL.md). Its references cover [each step in depth](skills/rotoscoper/references/workflow.md), [17 pitfalls met in real rebuilds](skills/rotoscoper/references/pitfalls.md), [wiring up assets](skills/rotoscoper/references/assets.md), [auditing in the editor](skills/rotoscoper/references/editor-audit.md), and [prompts for AI builders](skills/rotoscoper/references/builder-prompts.md) like Lovable.
 
 ## FAQ
 
