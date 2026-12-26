@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { launch, parseViewport } = require('./browser.js');
+const { shrinkMedia } = require('./live-media.js');
 const { findSections, scrollPage } = require('./section-geometry.js');
 
 const GALLERY = 'https://mori.now';
@@ -684,7 +685,7 @@ async function shootPhone(browser, rebuild, out, settleMs) {
   }
 }
 
-async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', sectionSelector = null, settleMs = 1000, version = null, category = null, lookup = true }) {
+async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', sectionSelector = null, settleMs = 1000, version = null, category = null, lookup = true, shrink = true }) {
   const parsed = new URL(original);
   let chosen = cleanCategory(category, '--category');
   if (!/^https?:$/.test(parsed.protocol)) throw new Error(`--url takes the original's http(s) address, not "${original}"`);
@@ -723,6 +724,13 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
     brand = await brandOf(context, lookup ? parsed.href : null, own, out);
     await context.close();
     phone = await shootPhone(browser, rebuild, out, settleMs);
+    if (shrink) {
+      // The live copy is whole without this, so a failure here only leaves it heavier.
+      const cut = await shrinkMedia(browser, rebuild, out, site.files).catch((e) => ({ error: String(e.message || e).split('\n')[0] }));
+      if (cut.error) process.stderr.write(`Could not size the live copy's pictures and videos (${cut.error}): they are shared as they are.\n`);
+      else if (cut.files) process.stderr.write(`In the live copy, ${cut.files} pictures and videos larger than the page shows them are cut to size: ${mb(cut.saved)} less to load. The code keeps the originals.\n`);
+      if (cut.noFfmpeg) process.stderr.write(`${cut.noFfmpeg} videos may be larger than the page shows them; with ffmpeg installed they are cut to size too.\n`);
+    }
   } finally {
     await browser.close();
   }
