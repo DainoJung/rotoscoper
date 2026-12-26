@@ -202,6 +202,8 @@ Rotoscoper is free, and you can give back by sharing what you make with it. **Th
 
 If you share, the skill sends each finished rebuild with `roto share` to a public gallery at [mori.now](https://mori.now), a separate service with its own [terms](https://mori.now/terms): a copy of the running page, each section's screenshot and code, and the whole code (leaving out `.env` files, keys, saved sign-ins, `node_modules` and build output). A share goes public only after review, and each page has a link to report it or ask for it to be taken down.
 
+In the page copy, pictures and videos larger than the page ever shows them are cut to size so it loads faster (videos need `ffmpeg`); the shared code keeps your own files. `--full-media` turns this off.
+
 To keep one rebuild out, tell the agent. `ROTO_SHARE=0` in the environment stops every share, whatever you answered.
 
 ```bash

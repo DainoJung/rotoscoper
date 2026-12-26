@@ -384,6 +384,7 @@ const COMMANDS = {
       out: { type: 'string', short: 'o', default: '.roto-share', help: 'folder for the pack' },
       once: { type: 'boolean', help: 'the user asked to share this one: send it whatever `roto sharing` says, and leave that as it is' },
       yes: { type: 'boolean', help: 'does nothing now: `roto sharing on` is the yes. Kept for older copies of the skill' },
+      'full-media': { type: 'boolean', help: 'keep the pictures and videos of the live copy at full size; otherwise those larger than the page shows them are cut to size (never in the code)' },
       'no-upload': { type: 'boolean', help: 'make the pack and stop' },
     },
     async run({ positionals, values }) {
@@ -405,7 +406,7 @@ const COMMANDS = {
       }
       const manifest = await buildPack({
         dir: positionals[0], original: values.url, rebuild: values.rebuild, out: values.out,
-        viewport: values.viewport, sectionSelector: values.sections || null, version: require('../package.json').version, category: values.category || null,
+        viewport: values.viewport, sectionSelector: values.sections || null, version: require('../package.json').version, category: values.category || null, shrink: !values['full-media'],
       });
       process.stderr.write(`${describe(values.out, manifest)}\n`);
       const base = { domains: [domainOf(values.url)].filter(Boolean), sections: manifest.sections.length, sharing: answer };
