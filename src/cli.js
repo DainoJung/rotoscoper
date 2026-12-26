@@ -27,6 +27,7 @@ const BROWSER = {
   viewport: { type: 'string', default: 'desktop', help: 'desktop (1440x900), tablet (810x1080), phone (390x844) or WIDTHxHEIGHT' },
   wait: { type: 'string', default: '1500', help: 'ms to wait after the page loads' },
   hide: { type: 'string', help: 'CSS selector for what to take out of the page before looking at it, such as a cookie banner' },
+  do: { type: 'string', help: 'steps to take first, for a state behind a click: "click text=Personal; wait 500" (click, hover, press, wait; a CSS selector or text=Words)' },
   'storage-state': { type: 'string', help: 'sign-in to use, for pages behind a login: a Playwright storage state file, made with `npx playwright codegen --save-storage=auth.json <url>`' },
 };
 const OUT = { out: { type: 'string', short: 'o', help: 'write to this file instead of stdout' } };
@@ -62,7 +63,7 @@ function labels(list) {
 function browserOptions(values) {
   const storageState = values['storage-state'] || null;
   if (storageState && !fs.existsSync(storageState)) throw new Error(`no storage state file at ${storageState}: make one with npx playwright codegen --save-storage=${storageState} <url>`);
-  return { viewport: values.viewport, waitMs: +values.wait, storageState, hide: values.hide || null };
+  return { viewport: values.viewport, waitMs: +values.wait, storageState, hide: values.hide || null, steps: values.do || null };
 }
 
 function emit(text, out) {
@@ -151,7 +152,7 @@ const COMMANDS = {
         const side = async (s, i) => {
           if (!isUrl(s)) return { dump: fs.readFileSync(s, 'utf8'), cached: null };
           // The original does not change between rounds: reuse its measurement (spec/.roto/cache) unless --fresh.
-          const key = i === 0 ? { url: s, viewport, ...measureOpts, ...(opts.hide ? { hide: opts.hide } : {}), ...(opts.storageState ? { signedIn: opts.storageState } : {}) } : null;
+          const key = i === 0 ? { url: s, viewport, ...measureOpts, ...(opts.hide ? { hide: opts.hide } : {}), ...(opts.steps ? { steps: opts.steps } : {}), ...(opts.storageState ? { signedIn: opts.storageState } : {}) } : null;
           const hit = key && !values.fresh ? measureCache.get(key) : null;
           if (hit) return { dump: hit.dump, cached: hit.at };
           const [dump] = await withPages([s], opts, (page) => measure(page, measureOpts));
@@ -189,6 +190,7 @@ const COMMANDS = {
       out: { type: 'string', short: 'o', default: 'spec/check', help: 'folder for the report (check.md) and the pictures' },
       settle: { type: 'string', default: '700', help: 'ms to wait at each stop' },
       ignore: { type: 'string', help: 'CSS selector for what moves on its own, left out of the text and hover checks on both sides' },
+      stay: { type: 'boolean', default: false, help: 'only what is on screen, without scrolling: for a state --do opened that closes on scroll' },
       'no-hover': { type: 'boolean', default: false, help: 'leave the hovers out' },
       fresh: { type: 'boolean', default: false, help: 'look at the original again instead of reusing the look from the last 12 hours' },
     },
@@ -207,7 +209,7 @@ const COMMANDS = {
       const browser = await launch();
       let results;
       try {
-        results = await Promise.all(viewports.map((viewport) => checkViewport(browser, original, rebuild, { viewport, open, settleMs: +values.settle, ignore: values.ignore || null, hover: !values['no-hover'], out: values.out, cache })));
+        results = await Promise.all(viewports.map((viewport) => checkViewport(browser, original, rebuild, { viewport, open, settleMs: +values.settle, ignore: values.ignore || null, hover: !values['no-hover'], stay: values.stay, out: values.out, cache })));
       } finally {
         await browser.close();
       }
@@ -228,6 +230,7 @@ const COMMANDS = {
       points: { type: 'string', help: 'scrollY values, such as 0,450,900 or a run: 0..3000/150' },
       from: { type: 'string', help: 'without --selector: scrollY to start looking at (default 0)' },
       to: { type: 'string', help: 'without --selector: scrollY to stop at (default the end)' },
+      'no-snap': { type: 'boolean', default: false, help: 'without --selector: do not look for places where the page settles by itself' },
       step: { type: 'string', help: 'without --selector: px between looks (default a quarter of the screen)' },
       settle: { type: 'string', help: 'ms to wait at each point (default 1300, or 350 without --selector)' },
       limit: { type: 'string', help: 'most elements per point (default 8), or most rows without --selector (default 60)' },
@@ -237,7 +240,15 @@ const COMMANDS = {
       if (!values.selector !== !values.points) throw new Error('--selector and --points go together; without both, roto finds what the scroll drives');
       if (!values.selector) {
         const o = { from: +(values.from || 0), to: values.to ? +values.to : null, step: values.step ? +values.step : null, settleMs: +(values.settle || 350) };
-        const found = await Promise.all(positionals.slice(0, 2).map(async (url) => (await withPages([url], browserOptions(values), (page) => scrollScenes(page, o)))[0]));
+        const found = await Promise.all(positionals.slice(0, 2).map(async (url) => {
+          const browser = await launch();
+          try {
+            const open = () => openPage(browser, url, browserOptions(values));
+            return await scrollScenes(await open(), { ...o, open, snap: !values['no-snap'] });
+          } finally {
+            await browser.close();
+          }
+        }));
         return void emit(scenesTable(found[0], found[1] || null, { limit: +(values.limit || 60) }), values.out);
       }
       const opts = { selector: values.selector, points: scrollPoints(values.points), settleMs: +(values.settle || 1300), limit: +(values.limit || 8), detail: true, minSize: 4 };
@@ -410,6 +421,7 @@ const COMMANDS = {
     summary: 'Download the images (largest size offered), fonts and videos, and map each to where the page uses it',
     options: {
       viewport: BROWSER.viewport,
+      hide: BROWSER.hide,
       'storage-state': BROWSER['storage-state'],
       out: { type: 'string', short: 'o', default: 'spec/assets.json', help: 'manifest file to write' },
       dir: { type: 'string', default: 'public/assets', help: 'folder the files go to' },

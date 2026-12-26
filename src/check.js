@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const { openPage } = require('./browser.js');
 const { matrix } = require('./hover-probe.js');
+const { scrollPage } = require('./section-geometry.js');
 
 // Runs in the page first. lab(), oklch() and the like come out as the rgb a screen shows, so two ways to write a colour are one.
 function installColors() {
@@ -78,7 +79,10 @@ function textNow({ ignore = null } = {}) {
         range.setStart(n, m.index);
         range.setEnd(n, m.index + 1);
         const c = range.getClientRects()[0];
-        if (c && c.width) parts.push({ w: m[0], top: c.top, h: c.height, left: c.left });
+        if (!c || !c.width) continue;
+        range.setEnd(n, m.index + m[0].length);
+        const rects = range.getClientRects();
+        parts.push({ w: m[0], top: c.top, h: c.height, left: c.left, right: rects[rects.length - 1].right });
       }
     }
     if (!parts.length || o < 0.5) continue;
@@ -87,12 +91,14 @@ function textNow({ ignore = null } = {}) {
     for (const p of parts) {
       const mid = p.top + p.h / 2;
       if (floor === null || mid > floor) { lines.push([]); floor = p.top + p.h; }
-      lines[lines.length - 1].push(p.w);
+      // A word cut into letters, each its own element, is one word: nothing but a hair lies between them.
+      const line = lines[lines.length - 1], last = line[line.length - 1];
+      if (last && p.left - last.right < p.h * 0.08 && p.left >= last.left) { last.w += p.w; last.right = p.right; } else line.push({ ...p });
     }
     const s = getComputedStyle(nodes.reduce((a, n) => (n.textContent.trim().length > a.textContent.trim().length ? n : a)).parentElement);
     if (!b.hasAttribute('data-roto-text')) b.setAttribute('data-roto-text', String(T.next++));
     out.push({
-      id: +b.getAttribute('data-roto-text'), o, lines: lines.map((l) => l.join(' ')), x: Math.round(Math.min(...parts.map((p) => p.left))), y: Math.round(r.top + scrollY), top: Math.round(r.top),
+      id: +b.getAttribute('data-roto-text'), o, lines: lines.map((l) => l.map((p) => p.w).join(' ')), x: Math.round(Math.min(...parts.map((p) => p.left))), y: Math.round(r.top + scrollY), top: Math.round(r.top),
       size: parseFloat(s.fontSize), weight: s.fontWeight, height: s.lineHeight, spacing: s.letterSpacing === 'normal' ? 0 : parseFloat(s.letterSpacing) * (s.letterSpacing.endsWith('%') ? parseFloat(s.fontSize) / 100 : 1), color: __rotoRgb(s.color),
       clear: s.webkitTextFillColor, transform: s.textTransform, style: s.fontStyle, axes: s.fontVariationSettings,
       asked: s.fontFamily.split(',')[0].replace(/["']/g, '').trim(),
@@ -102,20 +108,20 @@ function textNow({ ignore = null } = {}) {
 }
 
 /** Goes down the page once: the text on it, a picture of each stop. */
-async function lookThrough(page, { settleMs, ignore, tops = null }) {
+async function lookThrough(page, { settleMs, ignore, tops = null, stay = false }) {
   const height = page.viewportSize().height;
   const to = (y) => page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), y);
   const read = () => page.evaluate(() => document.documentElement.scrollHeight);
-  for (let y = 0; y < (await read()) && y < 60000; y += height) { await to(y); await page.waitForTimeout(100); }
-  await to(0);
+  for (let y = 0; !stay && y < (await read()) && y < 60000; y += height) { await to(y); await page.waitForTimeout(100); }
+  if (!stay) await to(0);
   await page.evaluate(installColors);
   await page.waitForTimeout(500);
   const texts = new Map(), shots = [];
   const total = await read();
   const step = Math.max(Math.round(height * 0.85), Math.ceil(total / 40));
-  const stops = tops || Array.from({ length: Math.max(1, Math.ceil((total - height) / step) + 1) }, (_, i) => Math.min(i * step, Math.max(0, total - height)));
+  const stops = stay ? [await page.evaluate(() => scrollY)] : tops || Array.from({ length: Math.max(1, Math.ceil((total - height) / step) + 1) }, (_, i) => Math.min(i * step, Math.max(0, total - height)));
   for (const y of stops) {
-    await to(y);
+    if (!stay) await to(y);
     await page.waitForTimeout(settleMs);
     for (const t of await page.evaluate(textNow, { ignore })) {
       const had = texts.get(t.id);
@@ -123,7 +129,12 @@ async function lookThrough(page, { settleMs, ignore, tops = null }) {
       const off = Math.abs(t.top - height / 2);
       if (!had || off < had.off) texts.set(t.id, { ...t, off });
     }
-    shots.push({ y: await page.evaluate(() => Math.round(scrollY)), data: (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64') });
+    const picture = async () => (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64');
+    const data = await picture();
+    // Again a moment later: what changed in between moves by itself, and is not a difference between the pages.
+    const playing = await page.evaluate(() => [...document.querySelectorAll('video')].filter((v) => !v.paused).map((v) => { const r = v.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }).filter(([x, yy, w, h]) => w && h && yy < innerHeight && yy + h > 0 && x < innerWidth && x + w > 0));
+    await page.waitForTimeout(250);
+    shots.push({ y: await page.evaluate(() => Math.round(scrollY)), data, later: await picture(), playing });
   }
   await renderedFonts(page, texts);
   return { height: total, texts: [...texts.values()], shots };
@@ -221,7 +232,7 @@ function findControls({ selector, ignore, most }) {
     count[k] = (count[k] || 0) + 1;
     if (count[k] > 2) continue;
     e.setAttribute('data-roto-control', String(out.length));
-    out.push({ id: out.length, key: `${k}:${count[k]}`, name });
+    out.push({ id: out.length, key: `${k}:${count[k]}`, name, x: r.x, y: r.y + scrollY, w: r.width, h: r.height });
     if (out.length >= most) break;
   }
   return out;
@@ -251,10 +262,12 @@ function controlNow(id) {
   }));
 }
 
-async function hoverAll(page, { ignore, most = 60, waitMs = 380 }) {
-  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+// `part` of `parts`: the same list in every tab, each tab pointing at its share.
+async function hoverAll(page, { ignore, most = 60, waitMs = 380, part = 0, parts = 1, stay = false }) {
+  await page.evaluate(installColors);
+  if (!stay) await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
   await page.waitForTimeout(300);
-  const list = await page.evaluate(findControls, { selector: CONTROLS, ignore, most });
+  const list = (await page.evaluate(findControls, { selector: CONTROLS, ignore, most })).filter((_, i) => i % parts === part);
   const out = [];
   for (const c of list) {
     await page.mouse.move(2, 2);
@@ -309,6 +322,13 @@ function distinct(changes) {
 
 function hoverDiff(a, b) {
   const theirs = new Map(b.map((c) => [c.key, c]));
+  // Named otherwise (a hidden copy of its label, no label at all): the control in the same place is the same control.
+  const free = new Set(b.filter((c) => !a.some((o) => o.key === c.key)));
+  for (const o of a) {
+    if (theirs.has(o.key)) continue;
+    const t = [...free].find((c) => Math.abs(c.x + c.w / 2 - o.x - o.w / 2) < 14 && Math.abs(c.y + c.h / 2 - o.y - o.h / 2) < 40 && Math.abs(c.w - o.w) < 20 && Math.abs(c.h - o.h) < 20);
+    if (t) { theirs.set(o.key, t); free.delete(t); }
+  }
   const rows = [];
   let same = 0;
   const say = (l) => l.slice(0, 3).map((c) => `${c.prop} ${c.before} → ${c.after}`.slice(0, 110)).join('; ') + (l.length > 3 ? `; ${l.length - 3} more` : '');
@@ -327,9 +347,9 @@ function hoverDiff(a, b) {
 }
 
 // Runs in a blank page: both pictures side by side with the cells that differ outlined, and the share of them.
-async function drawPair([left, right]) {
+async function drawPair([left, right, laterLeft, laterRight, playing]) {
   const load = async (s) => createImageBitmap(await (await fetch(`data:image/jpeg;base64,${s}`)).blob());
-  const [a, b] = await Promise.all([load(left), load(right)]);
+  const [a, b, a2, b2] = await Promise.all([left, right, laterLeft, laterRight].map(load));
   const W = a.width, H = Math.min(a.height, b.height), cell = 24;
   const small = (im) => {
     const c = new OffscreenCanvas(Math.ceil(W / 6), Math.ceil(H / 6)), g = c.getContext('2d', { willReadFrequently: true });
@@ -337,26 +357,33 @@ async function drawPair([left, right]) {
     g.drawImage(im, 0, 0, W / 6, H / 6);
     return g.getImageData(0, 0, c.width, c.height);
   };
-  const p = small(a), q = small(b), per = cell / 6;
+  const p = small(a), q = small(b), p2 = small(a2), q2 = small(b2), per = cell / 6;
+  const apart = (m, n, x, y) => {
+    let d = 0;
+    for (let j = 0; j < per; j++) for (let i = 0; i < per; i++) { const k = ((y + j) * m.width + x + i) * 4; d += Math.max(Math.abs(m.data[k] - n.data[k]), Math.abs(m.data[k + 1] - n.data[k + 1]), Math.abs(m.data[k + 2] - n.data[k + 2])); }
+    return d / (per * per);
+  };
+  const inVideo = (x, y) => playing.some(([vx, vy, vw, vh]) => x + cell / 2 >= vx && x + cell / 2 <= vx + vw && y + cell / 2 >= vy && y + cell / 2 <= vy + vh);
   const c = new OffscreenCanvas(W * 2 + 12, H), g = c.getContext('2d');
   g.fillStyle = '#f0f';
   g.fillRect(0, 0, c.width, H);
   g.drawImage(a, 0, 0);
   g.drawImage(b, W + 12, 0);
-  g.fillStyle = 'rgba(255,0,80,.22)';
-  let off = 0, all = 0;
+  let off = 0, all = 0, moving = 0;
   for (let y = 0; y + per <= p.height; y += per) {
     for (let x = 0; x + per <= p.width; x += per) {
-      let d = 0;
-      for (let j = 0; j < per; j++) for (let i = 0; i < per; i++) { const k = ((y + j) * p.width + x + i) * 4; d += Math.max(Math.abs(p.data[k] - q.data[k]), Math.abs(p.data[k + 1] - q.data[k + 1]), Math.abs(p.data[k + 2] - q.data[k + 2])); }
       all++;
-      if (d / (per * per) > 18) { off++; g.fillRect(W + 12 + x * 6, y * 6, cell, cell); }
+      if (apart(p, q, x, y) <= 18) continue;
+      const self = inVideo(x * 6, y * 6) || apart(p, p2, x, y) > 6 || apart(q, q2, x, y) > 6;
+      if (self) moving++; else off++;
+      g.fillStyle = self ? 'rgba(0,120,255,.16)' : 'rgba(255,0,80,.22)';
+      g.fillRect(W + 12 + x * 6, y * 6, cell, cell);
     }
   }
   const out = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.72 })).arrayBuffer());
   let s = '';
   for (let i = 0; i < out.length; i += 32768) s += String.fromCharCode(...out.subarray(i, i + 32768));
-  return { share: off / all, data: btoa(s) };
+  return { share: off / all, moving: moving / all, data: btoa(s) };
 }
 
 // Where the rebuild shows what the original shows at this stop: a page that is 40px longer above is not another page below.
@@ -388,11 +415,21 @@ async function openWatched(browser, url, opts) {
 }
 
 /** One side of one viewport: { height, texts, shots, controls, errors, status, title, sideways }. */
-async function lookAtPage(browser, url, { viewport, open, settleMs, ignore, hover, tops = null }) {
+async function lookAtPage(browser, url, { viewport, open, settleMs, ignore, hover, stay = false }) {
   const { page, errors, status } = await openWatched(browser, url, { ...open, viewport });
+  const tabs = 3;
+  const point = async (part) => {
+    const other = await openWatched(browser, url, { ...open, viewport });
+    try {
+      if (!stay) await scrollPage(other.page, { step: 800, waitMs: 60 });
+      return await hoverAll(other.page, { ignore, part, parts: tabs, stay });
+    } finally {
+      await other.page.context().close();
+    }
+  };
   try {
-    const seen = await lookThrough(page, { settleMs, ignore, tops });
-    const controls = hover ? await hoverAll(page, { ignore }) : null;
+    const [seen, ...parts] = await Promise.all([lookThrough(page, { settleMs, ignore, stay }), ...(hover ? Array.from({ length: tabs }, (_, i) => point(i)) : [])]);
+    const controls = hover ? parts.flat().sort((p, q) => p.id - q.id) : null;
     const more = await page.evaluate(() => ({ title: document.title, sideways: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth) }));
     return { ...seen, controls, errors: [...new Set(errors)], status: status(), ...more };
   } finally {
@@ -409,9 +446,9 @@ async function retake(browser, url, { viewport, open, settleMs, tops }) {
   }
 }
 
-async function checkViewport(browser, original, rebuild, { viewport, open, settleMs = 700, ignore = null, hover = true, out, cache = null }) {
+async function checkViewport(browser, original, rebuild, { viewport, open, settleMs = 700, ignore = null, hover = true, stay = false, out, cache = null }) {
   const phone = /^(phone|tablet)$/.test(viewport);
-  const opts = { viewport, open, settleMs, ignore, hover: hover && !phone };
+  const opts = { viewport, open, settleMs, ignore, hover: hover && !phone, stay };
   const [a, b] = await Promise.all([
     (async () => {
       const kept = cache && cache.get(opts);
@@ -424,9 +461,9 @@ async function checkViewport(browser, original, rebuild, { viewport, open, settl
   ]);
   const { pairs, missing, extra } = pairTexts(a.texts, b.texts);
   const view = { desktop: 900, tablet: 1080, phone: 844 }[viewport] || +String(viewport).split('x')[1];
-  const tops = mappedStops(a.shots.map((s) => s.y), pairs, view, Math.max(0, b.height - view));
+  const tops = stay ? a.shots.map((s) => s.y) : mappedStops(a.shots.map((s) => s.y), pairs, view, Math.max(0, b.height - view));
   // The first look at the rebuild already holds a stop taken at the right place; only the others are taken again.
-  const close = (y) => b.shots.find((s) => Math.abs(s.y - y) <= 1);
+  const close = (y) => (stay ? b.shots[0] : null) || b.shots.find((s) => Math.abs(s.y - y) <= 1);
   const again = tops.filter((y) => !close(y));
   const taken = again.length ? await retake(browser, rebuild, { viewport, open, settleMs, tops: again }) : [];
   const looks = [];
@@ -434,11 +471,11 @@ async function checkViewport(browser, original, rebuild, { viewport, open, settl
   try {
     for (const [i, s] of a.shots.entries()) {
       const mine = close(tops[i]) || taken[again.indexOf(tops[i])];
-      const { share, data } = await blank.evaluate(drawPair, [s.data, mine.data]);
+      const { share, moving, data } = await blank.evaluate(drawPair, [s.data, mine.data, s.later, mine.later, [...s.playing, ...mine.playing]]);
       const file = `${viewport}-${String(i).padStart(2, '0')}.jpg`;
       fs.writeFileSync(path.join(out, file), Buffer.from(data, 'base64'));
       const heading = a.texts.filter((t) => t.y >= s.y - 40 && t.y < s.y + view * 0.8).sort((p, q) => q.size - p.size)[0];
-      looks.push({ file, y: s.y, share, near: heading ? heading.lines.join(' ').slice(0, 40) : '' });
+      looks.push({ file, y: s.y, share, moving, near: heading ? heading.lines.join(' ').slice(0, 40) : '' });
     }
   } finally {
     await blank.close();
@@ -492,7 +529,7 @@ function report(r, { limit = 40 } = {}) {
     if (r.hover.rows.length) out.push('| On | Original only | Rebuild only |', '|---|---|---|', ...r.hover.rows.slice(0, limit).map((c) => `| ${c.map(cell).join(' | ')} |`), ...more(r.hover.rows.length), '');
     if (r.hover.unpaired.length) out.push(`Not found on the rebuild by its label: ${r.hover.unpaired.slice(0, 20).map((n) => `"${n.slice(0, 30)}"`).join(', ')}`, '');
   }
-  out.push('### Looks (original left, rebuild right, what differs in red)', '', ...r.looks.slice(0, 12).map((l) => `- ${pct(l.share)} ${l.file} (scroll ${l.y}${l.near ? `, "${l.near}"` : ''})`), '');
+  out.push('### Looks (original left, rebuild right, what differs in red, what moves by itself in blue and not counted)', '', ...r.looks.slice(0, 12).map((l) => `- ${pct(l.share)}${l.moving > 0.02 ? ` (and ${pct(l.moving)} moving)` : ''} ${l.file} (scroll ${l.y}${l.near ? `, "${l.near}"` : ''})`), '');
   if (r.rebuild.errors.length || r.rebuild.sideways) out.push('### Errors on the rebuild', '', ...r.rebuild.errors.slice(0, 20).map((e) => `- ${e}`), ...(r.rebuild.sideways ? [`- the page is ${r.rebuild.sideways}px wider than the screen`] : []), '');
   return out.join('\n');
 }

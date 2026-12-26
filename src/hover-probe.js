@@ -57,9 +57,13 @@ async function hoverProbe(page, { scrollY, x, y, settleMs = 1200, maxNodes = 80,
 
   return [...new Set([...Object.keys(before), ...Object.keys(after)])]
     .map((k) => {
+      if (k in before && k in after && before[k] !== after[k]) {
+        const names = ['', '', 'transform', 'opacity', 'background', 'color', 'shadow', 'filter'], p = before[k].split('|'), q = after[k].split('|');
+        return `${p[0]}|${p[1]} ${names.filter((n, i) => n && p[i] !== q[i]).join(', ')}\n   ${before[k]}\n   -> ${after[k]}`;
+      }
       if (!(k in after)) return `${before[k]}\n   -> removed`;
       if (!(k in before)) return `added\n   -> ${after[k]}`;
-      return before[k] !== after[k] ? `${before[k]}\n   -> ${after[k]}` : null;
+      return null;
     })
     .filter(Boolean)
     .join('\n');

@@ -61,7 +61,7 @@ Identical conditions matter more than anything else:
 
 What `roto compare` matches: sections are aligned like a text diff, so one missing section does not shift every one after it, and blocks are paired by position and size whatever their tag (a `DIV` in the original may be an `IMG` in the rebuild).
 
-What `roto check` matches: texts are paired by their words, whatever the markup, and the rebuild is pictured where it shows the same texts, so a page that is longer above does not make everything below look wrong. Same style on ten texts is one row. In the pictures, what moves on its own is red too: judge those by eye.
+What `roto check` matches: texts are paired by their words, whatever the markup, and the rebuild is pictured where it shows the same texts, so a page that is longer above does not make everything below look wrong. Same style on ten texts is one row. What moves on its own (a playing video, a loop) is blue and not counted: judge it by eye once.
 
 ## 6. Fix
 

@@ -48,10 +48,31 @@ async function hideOnLoad(context, hide) {
     sheet.replaceSync(css);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   }, `${hide}{display:none!important}`);
+  // A widget in a shadow root can say `:host{display:block!important}`, which beats any rule of the page: it is taken out instead.
+  await context.addInitScript((selector) => {
+    setInterval(() => {
+      for (const e of document.querySelectorAll(selector)) if (e.localName.includes('-') && getComputedStyle(e).display !== 'none') e.remove();
+    }, 150);
+  }, hide);
+}
+
+// "click <what>; hover <what>; press <key>; wait <ms>", for a state behind a click, such as an open menu. <what> is a CSS
+// selector or text=Words; a click on words fits a page whose markup is not known.
+async function doSteps(page, steps) {
+  for (const step of String(steps || '').split(';').map((s) => s.trim()).filter(Boolean)) {
+    const [, verb, rest] = step.match(/^(\w+)\s*(.*)$/) || [];
+    if (verb === 'wait') await page.waitForTimeout(+rest || 500);
+    else if (verb === 'press') await page.keyboard.press(rest);
+    else if (verb === 'click' || verb === 'hover') {
+      const seen = page.locator(rest).filter({ visible: true }).first();
+      try { await seen[verb]({ timeout: 5000 }); } catch (e) { throw new Error(`--do: could not ${verb} "${rest}" on ${page.url()}: ${/Timeout/.test(e.message) ? 'nothing seen by that name, or something lies over it' : e.message.split('\n')[0]}`); }
+      await page.waitForTimeout(600);
+    } else throw new Error(`--do takes click, hover, press and wait, not "${step}"`);
+  }
 }
 
 // `storageState` is a Playwright storage state file (cookies and local storage), for pages behind a login.
-async function openPage(browser, url, { viewport = 'desktop', waitMs = 1500, waitUntil = 'load', beforeGoto = null, storageState = null, hide = null } = {}) {
+async function openPage(browser, url, { viewport = 'desktop', waitMs = 1500, waitUntil = 'load', beforeGoto = null, storageState = null, hide = null, steps = null } = {}) {
   const vp = parseViewport(viewport);
   const context = await browser.newContext({
     viewport: { width: vp.width, height: vp.height },
@@ -64,6 +85,7 @@ async function openPage(browser, url, { viewport = 'desktop', waitMs = 1500, wai
   if (beforeGoto) beforeGoto(page);
   await page.goto(url, { waitUntil, timeout: 60000 });
   if (waitMs) await page.waitForTimeout(waitMs);
+  if (steps) await doSteps(page, steps);
   return page;
 }
 
