@@ -71,4 +71,8 @@ Some sites do not use `backdrop-filter`: they paint a pre-blurred copy of the ba
 
 ### 16. A cycling screen measured once
 When a hero swaps demo screens every few seconds, one measurement only holds the screen showing at that moment. Mixed with measurements taken at other times, it produces false differences.
-**Fix:** find which screen shows when (from the code or `roto trace`) and measure each screen at its own time.
+**Fix:** find which screen shows when (`roto timeline`, or the code) and measure each screen at its own time.
+
+### 17. The phone page jumps while you read
+A demo higher up that grows and shrinks makes the browser move the scroll to keep its place, and the page seems to snap. `roto scroll` reports it as settling by itself.
+**Fix:** check whether the original does it too. If not, give the demo a fixed height, or set `overflow-anchor: none` on it.

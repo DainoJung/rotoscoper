@@ -220,6 +220,15 @@ function textDiff([a, b]) {
   return out;
 }
 
+// Higher or lower than the texts around it are: a page longer above moves them all, one that is out of line stands out.
+function offBy([a, b], pairs) {
+  if (a.drawn) return [];
+  const around = pairs.filter(([p]) => p !== a && Math.abs(p.y - a.y) < 500).map(([p, q]) => q.y - p.y).sort((p, q) => p - q);
+  if (around.length < 4) return [];
+  const usual = around[Math.floor(around.length / 2)], off = b.y - a.y - usual;
+  return Math.abs(off) > 3 && Math.abs(off) <= 80 && around.filter((d) => Math.abs(d - usual) <= 1).length >= around.length * 0.6 ? [`${Math.abs(off)}px ${off > 0 ? 'lower' : 'higher'} than what is around it`] : [];
+}
+
 const CONTROLS = 'a[href], button, [role=button], summary';
 const HOVERED = ['background', 'color', 'opacity', 'transform', 'shadow', 'border', 'filter', 'underline', 'width'];
 
@@ -269,13 +278,14 @@ function controlNow(id) {
 }
 
 // `part` of `parts`: the same list in every tab, each tab pointing at its share.
-async function hoverAll(page, { ignore, most = 90, waitMs = 380, part = 0, parts = 1, stay = false }) {
+async function hoverAll(page, { ignore, only = null, most = 90, waitMs = 380, part = 0, parts = 1, stay = false }) {
   await page.evaluate(installColors);
   if (!stay) await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
   await page.waitForTimeout(300);
   const list = (await page.evaluate(findControls, { selector: CONTROLS, ignore })).filter((c) => [...c.key].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 9973, 7) % parts === part); // by name: a tab may see one control more than another
   const out = [];
   for (const c of list) {
+    if (only && !only.includes(c.key)) continue;
     if (c.id >= most) { out.push({ ...c, over: null, changes: null }); continue; } // known by name, not pointed at
     const at = await page.evaluate(async (id) => {
       const e = document.querySelector(`[data-roto-control="${id}"]`);
@@ -393,7 +403,7 @@ async function drawPair([left, right, laterLeft, laterRight, playing]) {
   const out = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.72 })).arrayBuffer());
   let s = '';
   for (let i = 0; i < out.length; i += 32768) s += String.fromCharCode(...out.subarray(i, i + 32768));
-  return { share: off / all, moving: moving / all, data: btoa(s) };
+  return { share: off / all, spots: off, moving: moving / all, data: btoa(s) };
 }
 
 // Where the rebuild shows what the original shows at this stop: a page that is 40px longer above is not another page below.
@@ -472,6 +482,23 @@ async function checkViewport(browser, original, rebuild, { viewport, open, settl
     })(),
     lookAtPage(browser, rebuild, opts),
   ]);
+  if (a.controls && b.controls) {
+    // A hover seen on one page only is looked for once more on the other, alone and with more time: a busy page misses some.
+    const none = (c) => c && c.changes && !c.changes.length && !c.over, some = (c) => c && c.changes && c.changes.length;
+    const again = async (side, other, url) => {
+      const only = side.controls.filter((c) => none(c) && some(other.controls.find((d) => d.key === c.key))).map((c) => c.key);
+      if (!only.length) return;
+      const { page } = await openWatched(browser, url, { ...open, viewport });
+      try {
+        if (!stay) await scrollPage(page, { step: 800, waitMs: 60 });
+        for (const c of await hoverAll(page, { ignore, only, waitMs: 700, stay })) if (some(c)) Object.assign(side.controls.find((d) => d.key === c.key), { changes: c.changes });
+      } finally {
+        await page.context().close();
+      }
+    };
+    await Promise.all([again(a, b, original), again(b, a, rebuild)]);
+    if (cache && !a.cached && !(a.status >= 400)) cache.put(opts, a);
+  }
   const { pairs, missing, extra } = pairTexts(a.texts, b.texts);
   const view = { desktop: 900, tablet: 1080, phone: 844 }[viewport] || +String(viewport).split('x')[1];
   const tops = stay ? a.shots.map((s) => s.y) : mappedStops(a.shots.map((s) => s.y), pairs, view, Math.max(0, b.height - view));
@@ -488,18 +515,18 @@ async function checkViewport(browser, original, rebuild, { viewport, open, settl
       // Texts that move themselves can point to a wrong place: the same scroll is tried too, and the closer one counts.
       const plain = !close(tops[i]) && close(s.y);
       if (plain) { const other = await against(plain); if (other.share < best.share) best = other; }
-      const { share, moving, data } = best;
+      const { share, spots, moving, data } = best;
       const file = `${viewport}-${String(i).padStart(2, '0')}.jpg`;
       fs.writeFileSync(path.join(out, file), Buffer.from(data, 'base64'));
       const heading = a.texts.filter((t) => t.y >= s.y - 40 && t.y < s.y + view * 0.8).sort((p, q) => q.size - p.size)[0];
-      looks.push({ file, y: s.y, share, moving, near: heading ? heading.lines.join(' ').slice(0, 40) : '' });
+      looks.push({ file, y: s.y, share, spots, moving, near: heading ? heading.lines.join(' ').slice(0, 40) : '' });
     }
   } finally {
     await blank.close();
   }
   return {
     viewport, original: a, rebuild: b,
-    text: { rows: pairs.map((p) => [p[0], textDiff(p)]).filter(([, d]) => d.length), same: pairs.length, missing, extra },
+    text: { rows: pairs.map((p) => [p[0], [...textDiff(p), ...offBy(p, pairs)]]).filter(([, d]) => d.length), same: pairs.length, missing, extra },
     hover: a.controls && b.controls ? hoverDiff(a.controls, b.controls) : null,
     looks: looks.sort((p, q) => q.share - p.share),
   };
@@ -546,7 +573,7 @@ function report(r, { limit = 40 } = {}) {
     if (r.hover.rows.length) out.push('| On | Original only | Rebuild only |', '|---|---|---|', ...r.hover.rows.slice(0, limit).map((c) => `| ${c.map(cell).join(' | ')} |`), ...more(r.hover.rows.length), '');
     if (r.hover.unpaired.length) out.push(`Not found on the rebuild by its label: ${r.hover.unpaired.slice(0, 20).map((n) => `"${n.slice(0, 30)}"`).join(', ')}`, '');
   }
-  out.push('### Looks (original left, rebuild right, what differs in red, what moves by itself in blue and not counted)', '', ...r.looks.slice(0, 12).map((l) => `- ${pct(l.share)}${l.moving > 0.02 ? ` (and ${pct(l.moving)} moving)` : ''} ${l.file} (scroll ${l.y}${l.near ? `, "${l.near}"` : ''})`), '');
+  out.push('### Looks (original left, rebuild right, what differs in red, what moves by itself in blue and not counted)', '', ...r.looks.slice(0, 12).map((l) => `- ${pct(l.share)}${l.share < 0.01 && l.spots ? ` (${l.spots} small spots)` : ''}${l.moving > 0.02 ? ` (and ${pct(l.moving)} moving)` : ''} ${l.file} (scroll ${l.y}${l.near ? `, "${l.near}"` : ''})`), '');
   if (r.rebuild.errors.length || r.rebuild.sideways) out.push('### Errors on the rebuild', '', ...r.rebuild.errors.slice(0, 20).map((e) => `- ${e}`), ...(r.rebuild.sideways ? [`- the page is ${r.rebuild.sideways}px wider than the screen`] : []), '');
   return out.join('\n');
 }

@@ -120,10 +120,10 @@ async function pool(items, size, fn) {
 }
 
 async function collectAssets(openPage, browser, url, { viewport = 'desktop', sectionSelector = 'body', dir = 'public/assets', storageState = null, hide = null } = {}) {
-  const requested = { font: new Set(), media: new Set(), playlist: new Set(), other: new Set() };
+  const requested = { font: new Set(), media: new Set(), playlist: new Set(), scene: new Set() };
   const page = await openPage(browser, url, {
     viewport, waitMs: 1500, storageState, hide,
-    beforeGoto: (p) => p.on('request', (r) => { if (/\.(m3u8|mpd)(\?|$)/i.test(r.url())) requested.playlist.add(r.url()); else if (/\.(lottie|riv|glb|gltf|splinecode)(\?|$)/i.test(r.url())) requested.other.add(r.url()); else if (requested[r.resourceType()]) requested[r.resourceType()].add(r.url()); }),
+    beforeGoto: (p) => p.on('request', (r) => { if (/\.(m3u8|mpd)(\?|$)/i.test(r.url())) requested.playlist.add(r.url()); else if (/\.(lottie|riv|glb|gltf|splinecode)(\?|$)/i.test(r.url())) requested.scene.add(r.url()); else if (requested[r.resourceType()]) requested[r.resourceType()].add(r.url()); }),
   });
   await scrollPage(page);
   const inventory = await page.evaluate(imageInventory, { sectionSelector });
@@ -156,7 +156,7 @@ async function collectAssets(openPage, browser, url, { viewport = 'desktop', sec
     .map((u) => ({ url: u, ...videoFiles.get(u), ...(videos.find((v) => v.url === u) || {}) }));
 
   // Animations and 3D scenes a player loads: Lottie, Rive, glTF, Spline.
-  const scenes = (await pool([...requested.other], 3, async (u) => ({ url: u, ...(await fetchOne(u, 'scenes')) }))).filter((f) => f.file);
+  const scenes = (await pool([...requested.scene], 3, async (u) => ({ url: u, ...(await fetchOne(u, 'scenes')) }))).filter((f) => f.file);
 
   return { page: url, viewport: inventory.viewport, section: sectionSelector, images, fonts, videos: videoEntries, ...(scenes.length ? { scenes } : {}), failed };
 }

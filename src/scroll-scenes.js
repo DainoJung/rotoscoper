@@ -19,7 +19,7 @@
 function installRecorder() {
   const ids = new Map(), paths = new Map();
   // The same element has the same path in every tab, so what the tabs see of it can be put together.
-  const pathTo = (e) => { let s = ''; for (let p = e; p && p !== document.body; p = p.parentElement || p.getRootNode().host) s = `${p.localName}${p.parentNode ? [...p.parentNode.children].indexOf(p) : ''}/${s}`; return s; };
+  const pathTo = (e) => { let s = ''; for (let p = e; p && p !== document.body; p = p.parentElement || p.getRootNode().host) s = `${p.localName}${p.parentNode ? [...p.parentNode.children].filter((c) => c.localName === p.localName).indexOf(p) : ''}/${s}`; return s; };
   const rows = [];
   const pins = new Set();
   const media = new Set(['IMG', 'SVG', 'VIDEO', 'CANVAS']);
@@ -78,7 +78,7 @@ const PROPS = [
 ];
 
 /** From the two passes: [{ name, media, prop, from, to, ys, values }], one per element and property the scroll drives. */
-function scenesOf({ rows, info }, turn) {
+function scenesOf({ rows, info, jumps = [] }, turn) {
   const down = rows.slice(0, turn), up = new Map(rows.slice(turn).map((r) => [r.y, r]));
   const both = down.filter((r) => up.has(r.y)).map((r) => [r, up.get(r.y)]);
   const value = (row, id, prop) => {
@@ -100,7 +100,8 @@ function scenesOf({ rows, info }, turn) {
         const a = both[i - 1][0].at[id], b = both[i][0].at[id];
         if (a && b && a.on && b.on && both[i][0].y !== both[i - 1][0].y && Math.abs(a.y - b.y) <= 1) held.push([both[i - 1][0].y, both[i][0].y, Math.round(b.y)]);
       }
-      if (held.length && held.length < both.length - 1) found.push({ id, name: info[id].name, media: info[id].media, prop: 'pinned', from: held[0][0], to: held[held.length - 1][1], ys: [], values: [held[0][2]] });
+      const there = both.filter(([a]) => a.at[id]).length;
+      if (held.length && held.length < there - 1 && held.length < both.length - 1) found.push({ id, name: info[id].name, media: info[id].media, prop: 'pinned', from: held[0][0], to: held[held.length - 1][1], ys: [], values: [held[0][2]] });
       if (info[id].fixed) continue;
     }
     for (const [prop, least, same] of PROPS) {
@@ -108,6 +109,9 @@ function scenesOf({ rows, info }, turn) {
       if (pts.length < 3) continue;
       const steady = pts.filter(([, p, q]) => Math.abs(p - q) <= same);
       if (steady.length < pts.length * 0.8) continue;
+      const byY = new Map(steady.map(([y, p]) => [y, p]));
+      const third = jumps.map((r) => [byY.get(r.y), value(r, id, prop)]).filter(([p, q]) => p !== undefined && q !== null);
+      if (third.length > 1 && third.filter(([p, q]) => Math.abs(p - q) <= same * 2).length < third.length * 0.7) continue;
       const vals = steady.map(([, p]) => p);
       if (Math.max(...vals) - Math.min(...vals) < least) continue;
       let i = 0, j = steady.length - 1;
@@ -140,8 +144,8 @@ async function scrollScenes(page, { from = 0, to = null, step = null, settleMs =
   // A box that sticks in one stretch only is a pin for what lies in it everywhere.
   for (const s of seen) for (const [id, v] of Object.entries(s.info)) { info[id].sticks = info[id].sticks || v.sticks; info[id].fixed = info[id].fixed && v.fixed; if (v.pin !== null) info[id].pin = v.pin; }
   const merge = (pick) => { const rows = new Map(); for (const s of seen) for (const r of pick(s)) rows.set(r.y, { y: r.y, at: { ...(rows.get(r.y) || {}).at, ...r.at } }); return [...rows.values()].sort((a, b) => a.y - b.y); };
-  const down = merge((s) => s.rows.slice(0, s.turn)), up = merge((s) => s.rows.slice(s.turn));
-  return { step: by, snaps: snap ? await findSnaps(open, size, { from, last }) : [], scenes: scenesOf({ rows: [...down, ...up], info }, down.length) };
+  const down = merge((s) => s.rows.slice(0, s.turn)), up = merge((s) => s.rows.slice(s.turn, s.stops)), jumps = seen.flatMap((s) => s.rows.slice(s.stops));
+  return { step: by, snaps: snap ? await findSnaps(open, size, { from, last }) : [], scenes: scenesOf({ rows: [...down, ...up], info, jumps }, down.length) };
 }
 
 // Down through `list` and back up in one tab.
@@ -160,7 +164,10 @@ async function sweep(page, list, stops, settleMs) {
   await page.waitForTimeout(settleMs * 2);
   await pass(list);
   await pass([...list].reverse());
-  return { ...(await page.evaluate(() => window.__rotoScenes.take())), turn: list.length };
+  // A demo on a timer can happen to agree twice. Jumping about, with time to settle, it will not agree a third time.
+  const some = [0.7, 0.15, 0.9, 0.4, 0.05, 0.55].map((n) => list[Math.floor(n * list.length)]).filter((y, i, l) => l.indexOf(y) === i);
+  for (const y of some) { await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), y); await page.waitForTimeout(Math.max(900, settleMs)); await page.evaluate(() => window.__rotoScenes.sample()); }
+  return { ...(await page.evaluate(() => window.__rotoScenes.take())), turn: list.length, stops: list.length * 2 };
 }
 
 // Where the page moves on by itself after a visitor stops: [{ from, to, at }], stops from..to all ending at `at`.
@@ -197,7 +204,7 @@ async function findSnaps(open, size, { from, last }, waitMs = 3600) {
 
 const snapLine = (list) => list.map((s) => `\n- ` + (s.from === s.to ? `stopping at ${s.from} ends at ${s.at} (the stretch around it is wider: look closer with --from and --to)` : `stopping between ${s.from} and ${s.to} ends at ${s.at}`)).join('');
 function snapText(a, b) {
-  if (!b) return a.length ? `The page settles by itself (scroll snap):${snapLine(a)}\n\n` : '';
+  if (!b) return a.length ? `The page settles by itself (scroll snap, or the browser keeping its place while something above changes height):${snapLine(a)}\n\n` : '';
   const same = [[a, b], [b, a]].every(([p, q]) => p.every((s) => q.some((t) => Math.abs(s.at - t.at) <= 8)));
   return same ? '' : `Scroll snap differs. Original:${snapLine(a) || ' none'}\n\nRebuild:${snapLine(b) || ' none'}\n\n`;
 }
