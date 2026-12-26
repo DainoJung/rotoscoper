@@ -83,10 +83,11 @@ test('measure keeps a heading after a wall of images and leaves out what --ignor
   const browser = await launch();
   try {
     const page = await browser.newPage();
-    const img = '<img style="width:50px;height:50px" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">';
-    await page.setContent(`<section style="height:900px"><div class="deck">${img.repeat(60)}</div><h2>After</h2><a href="#" style="display:block;width:200px;height:40px">Go on</a></section>`);
+    const img = '<img style="width:50px;height:50px" src="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22/>">';
+    await page.setContent(`<section style="height:900px"><div class="deck">${img.repeat(60)}</div><h2>After</h2><h3 style="visibility:hidden">Other tab</h3><img style="width:90px;height:90px" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><a href="#" style="display:block;width:200px;height:40px">Go on</a></section>`);
     const all = await measure(page, { settleMs: 10, sectionSelector: 'section' });
     assert.match(all, /H2 .*"After"/);
+    assert.doesNotMatch(all, /Other tab|90x90/, 'what is not seen is not measured');
     assert.strictEqual(all.match(/^IMG /gm).length, 45);
     assert.doesNotMatch(await measure(page, { settleMs: 10, sectionSelector: 'section', ignore: '.deck, .other' }), /^IMG /m);
     const at = await page.evaluate(() => { const r = document.querySelector('a').getBoundingClientRect(); return { x: r.x + 5, y: r.y + 5 }; });

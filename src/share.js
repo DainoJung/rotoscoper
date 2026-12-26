@@ -494,7 +494,8 @@ async function snapshot(context, page, rebuild, out, { dir = null, listed = [] }
   page.on('response', (res) => {
     const req = res.request();
     const u = new URL(res.url());
-    if (u.origin !== origin || req.method() !== 'GET' || (res.status() >= 300 && res.status() < 400)) return;
+    // A clip played from URL.createObjectURL has the page's own origin and no address to fetch.
+    if (!/^https?:$/.test(u.protocol) || u.origin !== origin || req.method() !== 'GET' || (res.status() >= 300 && res.status() < 400)) return;
     const p = u.pathname + u.search;
     const style = req.resourceType() === 'stylesheet';
     const id = style && [...seen.values()].some((e) => e.path === p && !e.style) ? `${p} style` : p;

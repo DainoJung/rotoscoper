@@ -77,6 +77,8 @@ function measureSection(a, b) {
     const q = e.getBoundingClientRect();
     if (q.width < 40 || q.height < 16 || q.width > W - 10) continue;
     const st = getComputedStyle(e);
+    // Neither is seen: a caption of another tab, and the 1px picture that holds a lazy image's place.
+    if (st.visibility === 'hidden' || (e.tagName === 'IMG' && /^data:image\/gif/.test(e.currentSrc || e.src))) continue;
     if (!isBlock(e, st)) continue;
     const key = `${Math.round(q.x)},${Math.round(q.y + scrollY - y0)},${Math.round(q.width)}x${Math.round(q.height)}`;
     if (seen.has(key)) continue;
