@@ -82,9 +82,24 @@ test('a page that settles by itself is found out, a widget that will not be hidd
     <script>customElements.define('stub-born',class extends HTMLElement{connectedCallback(){this.attachShadow({mode:'open'}).innerHTML='<style>:host{display:block!important;position:fixed;inset:0;background:red;color:#fff}</style>Notice'}});
     let t;if(${snap})addEventListener('scroll',()=>{clearTimeout(t);if(Math.abs(scrollY-1500)<200&&scrollY!==1500)t=setTimeout(()=>scrollTo(0,1500),900)})</script>`;
   const a = write(dir, 'a.html', html(true)), b = write(dir, 'b.html', html(false));
-  assert.match(roto(dir, 'scroll', a, '--wait', '100', '--settle', '60'), /settles by itself \(scroll snap\):\n- stopping between 1[34]\d\d and 1[56]\d\d ends at 1500/);
+  assert.match(roto(dir, 'scroll', a, '--wait', '100', '--settle', '60'), /settles by itself \(scroll snap[^)]*\):\n- stopping between 1[34]\d\d and 1[56]\d\d ends at 1500/);
   assert.match(roto(dir, 'scroll', a, b, '--wait', '100', '--settle', '60'), /Scroll snap differs\. Original:\n- [^\n]*1500\n\nRebuild: none/);
   const said = roto(dir, 'check', a, b, '--hide', 'stub-born', '--do', 'click text=Open', '--stay', '--viewport', 'desktop', '--settle', '100', '--wait', '300', '--out', path.join(dir, 'out'));
   assert.match(said, /text clean, hover clean, looks 0 of 1 stops differ/);
   assert.match(fs.readFileSync(path.join(dir, 'out/check.md'), 'utf8'), /Text \(3 of 3 alike\)[^]*"Hey"/);
+});
+
+test('a self-playing demo is written down as what appears, is typed and leaves, and compared on one clock', { timeout: 60000 }, () => {
+  const { loopOf } = require('../src/timeline.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roto-time-'));
+  const demo = (wait, answer) => `<div id="demo" style="font:20px Arial"><p>Always here</p><p id="q"></p><p id="a" style="opacity:0">The answer</p></div>
+    <script>setTimeout(()=>{let i=0;const s='How did we do';const t=setInterval(()=>{q.textContent=s.slice(0,++i);if(i===s.length){clearInterval(t);setTimeout(()=>a.style.opacity=1,${answer});setTimeout(()=>a.style.opacity=0,${answer}+1000)}},50)},${wait})</script>`;
+  const a = write(dir, 'a.html', demo(600, 500)), same = write(dir, 'b.html', demo(1100, 500)), slow = write(dir, 'c.html', demo(600, 1200));
+  const at = ['--root', '#demo', '--wait', '0', '--duration', '4200'];
+  const one = roto(dir, 'timeline', a, ...at);
+  assert.match(one, /typed over 0\.\d+s: "How did we do"\n[^\n]*appears: "The answer"\n[^\n]*leaves: "The answer"/);
+  assert.doesNotMatch(one, /Always/);
+  assert.match(roto(dir, 'timeline', a, same, ...at), /3 of 3 changes found on both\. All within 250 ms/);
+  assert.match(roto(dir, 'timeline', a, slow, ...at), /\| ("How did we do"|"The answer") \| \d\.\d+s [^|]+ \| -?\d\.\d+s [^|]+ \|/);
+  assert.strictEqual(loopOf([0, 5000, 10000].flatMap((t) => [{ t, kind: 'appears', what: 'x' }, { t: t + 900, kind: 'appears', what: 'y' }])), 5000);
 });

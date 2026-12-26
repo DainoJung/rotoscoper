@@ -59,6 +59,7 @@ async function hideOnLoad(context, hide) {
 // "click <what>; hover <what>; press <key>; wait <ms>", for a state behind a click, such as an open menu. <what> is a CSS
 // selector or text=Words; a click on words fits a page whose markup is not known.
 async function doSteps(page, steps) {
+  const at = page.url().split('#')[0];
   for (const step of String(steps || '').split(';').map((s) => s.trim()).filter(Boolean)) {
     const [, verb, rest] = step.match(/^(\w+)\s*(.*)$/) || [];
     if (verb === 'wait') await page.waitForTimeout(+rest || 500);
@@ -69,6 +70,7 @@ async function doSteps(page, steps) {
       await page.waitForTimeout(600);
     } else throw new Error(`--do takes click, hover, press and wait, not "${step}"`);
   }
+  if (page.url().split('#')[0] !== at) process.stderr.write(`--do led from ${at} to ${page.url()}: "text=" may have found a link there. Name the element more closely, such as [role=tab]:has-text("Voice").\n`);
 }
 
 // `storageState` is a Playwright storage state file (cookies and local storage), for pages behind a login.

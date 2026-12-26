@@ -61,7 +61,7 @@ function measureSection(a, b) {
   const W = innerWidth;
   const isBlock = (e, st) =>
     (parseFloat(st.borderRadius) >= 8 &&
-      (st.backgroundColor !== 'rgba(0, 0, 0, 0)' || st.borderStyle !== 'none' || st.backgroundImage !== 'none')) ||
+      (st.backgroundColor !== 'rgba(0, 0, 0, 0)' || (st.borderStyle !== 'none' && parseFloat(st.borderWidth) > 0) || st.backgroundImage !== 'none')) ||
     /^H[1-3]$/.test(e.tagName) || e.tagName === 'IMG' || e.tagName === 'VIDEO';
   const r = s.getBoundingClientRect();
   const y0 = r.y + scrollY;
@@ -90,7 +90,7 @@ function measureSection(a, b) {
     const font = /^H[1-6]$/.test(e.tagName)
       ? ` fs${st.fontSize} lh${st.lineHeight} ls${st.letterSpacing} wt${st.fontWeight}${st.fontVariationSettings && st.fontVariationSettings !== 'normal' ? ` fv${st.fontVariationSettings.replace(/["']/g, '').replace(/,\s*/g, ',').replace(/\s+/g, '=')}` : ''} "${label()}"`
       : '';
-    out.push(`${e.tagName} ${key} r${Math.round(parseFloat(st.borderRadius) || 0)}${font}`);
+    out.push(`${e.tagName} ${key} r${Math.min(9999, Math.round(parseFloat(st.borderRadius) || 0))}${font}`);
   }
   return out.join('\n');
 }

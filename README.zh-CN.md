@@ -139,6 +139,7 @@ npx -y rotoscoper bench bench/sites.json --json results.json --image results.png
 | `roto compare <original> <rebuild>` | 布局差异表；两边都可以是 URL 或保存下来的 `measure` 结果。多个视口（`--viewport desktop,tablet,phone`）同时运行，原站的测量结果在各轮之间复用（用 `--fresh` 重新测量） |
 | `roto check <original> <rebuild>` | 一次检查三个视口中方框测量看不到的内容：换行、实际渲染的字体、文字样式、每个链接和按钮的悬停效果、标出差异的并排画面，以及重建页面的错误 |
 | `roto scroll <original> [rebuild]` | 自动找出随滚动移动、淡入淡出、固定和播放的元素，并指出重建版本的不同之处。使用 `--selector <css> --points 0,450,900` 则只跟踪选定的元素 |
+| `roto timeline <original> [rebuild] --root <css>` | 记录自动播放的演示在何时显示什么：出现、逐字输入、替换或消失的文字，一轮的时长，以及重建版本的不同之处 |
 | `roto hover <url>... --at x,y [--scroll y]` | 悬停卡片时发生变化的计算样式 |
 | `roto trace <url> --label name=<css> --out a.json` | 从页面提交那一刻起所选元素的每一帧 |
 | `roto trace-diff a.json b.json --anchor <name>` | 以各自页面的动效起点对齐后的时序差异 |

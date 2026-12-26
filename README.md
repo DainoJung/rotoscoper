@@ -139,6 +139,7 @@ What made the difference in practice:
 | `roto compare <original> <rebuild>` | A table of layout differences; each side is a URL or a saved `measure` dump. Several viewports (`--viewport desktop,tablet,phone`) run at once, and the original's measurement is reused between rounds (`--fresh` to measure again); `--ignore <css>` leaves out what moves on its own |
 | `roto check <original> <rebuild>` | What boxes do not show, in one go at three viewports: line breaks, the font that really rendered, text styles, every link and button hovered, both pages side by side at each stop with the differences marked, and errors on the rebuild |
 | `roto scroll <original> [rebuild]` | What the page moves, fades, pins and plays with the scroll, found by itself, and where the rebuild differs. `--selector <css> --points 0,450,900` follows chosen elements instead |
+| `roto timeline <original> [rebuild] --root <css>` | What a self-playing demo shows and when: text that appears, is typed, replaced or leaves, how long one round takes, and where the rebuild differs |
 | `roto hover <url>... --at x,y [--scroll y]` | Computed styles that change when a card is hovered |
 | `roto trace <url> --label name=<css> --out a.json` | Every frame of chosen elements from the moment the page commits |
 | `roto trace-diff a.json b.json --anchor <name>` | Timing differences, aligned on each page's own motion start |

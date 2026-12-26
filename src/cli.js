@@ -7,6 +7,7 @@ const { compareDumps, compareStats, parseDump } = require('./compare.js');
 const { extract } = require('./motion-extract.js');
 const { scrollSequence } = require('./scroll-sequence.js');
 const { scrollScenes, scenesTable } = require('./scroll-scenes.js');
+const { timeline, timelineText, timelineDiff } = require('./timeline.js');
 const { checkViewport, report: checkReport, summaryLine } = require('./check.js');
 const { hoverProbe, hoverEffects, underPoint } = require('./hover-probe.js');
 const { visibleElements } = require('./element-match.js');
@@ -241,18 +242,38 @@ const COMMANDS = {
       if (!values.selector) {
         const o = { from: +(values.from || 0), to: values.to ? +values.to : null, step: values.step ? +values.step : null, settleMs: +(values.settle || 350) };
         const found = await Promise.all(positionals.slice(0, 2).map(async (url) => {
-          const browser = await launch();
-          try {
-            const open = () => openPage(browser, url, browserOptions(values));
-            return await scrollScenes(await open(), { ...o, open, snap: !values['no-snap'] });
-          } finally {
-            await browser.close();
-          }
+          const once = async () => {
+            const browser = await launch();
+            try {
+              const open = () => openPage(browser, url, browserOptions(values));
+              return await scrollScenes(await open(), { ...o, open, snap: !values['no-snap'] });
+            } finally {
+              await browser.close();
+            }
+          };
+          // A page that reloads itself once (a redirect, a locale) is looked at again.
+          return once().catch((e) => { if (/context was destroyed|navigat/i.test(e.message)) return once(); throw e; });
         }));
         return void emit(scenesTable(found[0], found[1] || null, { limit: +(values.limit || 60) }), values.out);
       }
       const opts = { selector: values.selector, points: scrollPoints(values.points), settleMs: +(values.settle || 1300), limit: +(values.limit || 8), detail: true, minSize: 4 };
       emit(sideBySide(positionals, await withPages(positionals, browserOptions(values), (page) => scrollSequence(page, opts))), values.out);
+    },
+  },
+  timeline: {
+    usage: 'timeline <original> [rebuild] --root <css> [--do "click text=CLI"] --duration 15000',
+    summary: 'What a self-playing demo shows and when: text that appears, is typed, replaced or leaves, and where the rebuild differs',
+    options: {
+      ...BROWSER, ...OUT,
+      root: { type: 'string', help: 'CSS selector of the demo, brought into view first; a selector for each page can be joined with a comma (default the whole screen)' },
+      duration: { type: 'string', default: '15000', help: 'ms to record; two rounds of a loop show how long one takes' },
+      tol: { type: 'string', default: '250', help: 'ms two pages may be apart' },
+      limit: { type: 'string', default: '50', help: 'most rows' },
+    },
+    async run({ positionals, values }) {
+      need(positionals, 1, this.usage);
+      const seen = await Promise.all(positionals.slice(0, 2).map(async (url) => (await withPages([url], browserOptions(values), (page) => timeline(page, { root: values.root || null, durationMs: +values.duration })))[0]));
+      emit(seen[1] ? timelineDiff(seen[0], seen[1], { tolMs: +values.tol, limit: +values.limit }) : timelineText(seen[0]), values.out);
     },
   },
   hover: {
