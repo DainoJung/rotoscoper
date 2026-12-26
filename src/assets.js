@@ -120,10 +120,10 @@ async function pool(items, size, fn) {
 }
 
 async function collectAssets(openPage, browser, url, { viewport = 'desktop', sectionSelector = 'body', dir = 'public/assets', storageState = null, hide = null } = {}) {
-  const requested = { font: new Set(), media: new Set(), playlist: new Set() };
+  const requested = { font: new Set(), media: new Set(), playlist: new Set(), other: new Set() };
   const page = await openPage(browser, url, {
     viewport, waitMs: 1500, storageState, hide,
-    beforeGoto: (p) => p.on('request', (r) => { if (/\.(m3u8|mpd)(\?|$)/i.test(r.url())) requested.playlist.add(r.url()); else if (requested[r.resourceType()]) requested[r.resourceType()].add(r.url()); }),
+    beforeGoto: (p) => p.on('request', (r) => { if (/\.(m3u8|mpd)(\?|$)/i.test(r.url())) requested.playlist.add(r.url()); else if (/\.(lottie|riv|glb|gltf|splinecode)(\?|$)/i.test(r.url())) requested.other.add(r.url()); else if (requested[r.resourceType()]) requested[r.resourceType()].add(r.url()); }),
   });
   await scrollPage(page);
   const inventory = await page.evaluate(imageInventory, { sectionSelector });
@@ -142,7 +142,7 @@ async function collectAssets(openPage, browser, url, { viewport = 'desktop', sec
     try { return await download(u, path.join(dir, kind), url); } catch (e) { failed.push(`${u}: ${e.message}`); return null; }
   };
 
-  const images = (await pool(inventory.images, 6, async (im) => ({ ...im, ...(await fetchOne(im.url, 'images')) })))
+  const images = (await pool(inventory.images.filter((im) => !(im.natural && im.natural[0] <= 2 && im.natural[1] <= 2)), 6, async (im) => ({ ...im, ...(await fetchOne(im.url, 'images')) })))
     .filter((im) => im.file);
   const fontUrls = [...new Set([...faces.flatMap((f) => f.urls.slice(0, 1)), ...requested.font])];
   const fontFiles = new Map((await pool(fontUrls, 6, async (u) => [u, await fetchOne(u, 'fonts')])).filter(([, f]) => f));
@@ -155,7 +155,10 @@ async function collectAssets(openPage, browser, url, { viewport = 'desktop', sec
   const videoEntries = videoUrls.filter((u) => videoFiles.has(u))
     .map((u) => ({ url: u, ...videoFiles.get(u), ...(videos.find((v) => v.url === u) || {}) }));
 
-  return { page: url, viewport: inventory.viewport, section: sectionSelector, images, fonts, videos: videoEntries, failed };
+  // Animations and 3D scenes a player loads: Lottie, Rive, glTF, Spline.
+  const scenes = (await pool([...requested.other], 3, async (u) => ({ url: u, ...(await fetchOne(u, 'scenes')) }))).filter((f) => f.file);
+
+  return { page: url, viewport: inventory.viewport, section: sectionSelector, images, fonts, videos: videoEntries, ...(scenes.length ? { scenes } : {}), failed };
 }
 
 function summary(manifest) {
@@ -165,6 +168,7 @@ function summary(manifest) {
     `fonts   ${manifest.fonts.length} (${mb(manifest.fonts)} MB): ${[...new Set(manifest.fonts.map((f) => f.family).filter(Boolean))].join(', ') || '–'}`,
     `videos  ${manifest.videos.length} (${mb(manifest.videos)} MB)`,
   ];
+  if (manifest.scenes) lines.push(`scenes  ${manifest.scenes.length} (${mb(manifest.scenes)} MB): Lottie, Rive or 3D files`);
   if (manifest.failed.length) lines.push(`failed  ${manifest.failed.length}:`, ...manifest.failed.map((f) => `  ${f}`));
   return lines.join('\n');
 }

@@ -113,7 +113,9 @@ function scenesOf({ rows, info }, turn) {
       let i = 0, j = steady.length - 1;
       while (i < j && Math.abs(steady[i + 1][1] - steady[0][1]) <= same) i++;
       while (j > i && Math.abs(steady[j - 1][1] - steady[steady.length - 1][1]) <= same) j--;
-      found.push({ id, name: info[id].name, media: info[id].media, prop, from: steady[i][0], to: steady[j][0], ys: steady.map(([y]) => y), values: vals });
+      const place = {};
+      for (const [a] of both) { const v = a.at[id]; if (v && v.on && v.o > 0.05) place[a.y] = [v.x, v.y, v.w, v.h]; }
+      found.push({ id, name: info[id].name, media: info[id].media, prop, from: steady[i][0], to: steady[j][0], ys: steady.map(([y]) => y), values: vals, place });
     }
   }
   return found;
@@ -130,7 +132,6 @@ async function scrollScenes(page, { from = 0, to = null, step = null, settleMs =
   const parts = open && stops.length > 15 ? 3 : 1, each = Math.ceil(stops.length / parts);
   // One stop is shared, so a change across the seam is not lost.
   const lists = Array.from({ length: parts }, (_, i) => stops.slice(Math.max(0, i * each - 1), (i + 1) * each)).filter((l) => l.length);
-  const settle = snap ? findSnaps(open, size, { from, last }) : null;
   const seen = await Promise.all(lists.map(async (list, i) => {
     const tab = i ? await open() : page;
     try { return await sweep(tab, list, stops, settleMs); } finally { if (i) await tab.context().close(); }
@@ -140,7 +141,7 @@ async function scrollScenes(page, { from = 0, to = null, step = null, settleMs =
   for (const s of seen) for (const [id, v] of Object.entries(s.info)) { info[id].sticks = info[id].sticks || v.sticks; info[id].fixed = info[id].fixed && v.fixed; if (v.pin !== null) info[id].pin = v.pin; }
   const merge = (pick) => { const rows = new Map(); for (const s of seen) for (const r of pick(s)) rows.set(r.y, { y: r.y, at: { ...(rows.get(r.y) || {}).at, ...r.at } }); return [...rows.values()].sort((a, b) => a.y - b.y); };
   const down = merge((s) => s.rows.slice(0, s.turn)), up = merge((s) => s.rows.slice(s.turn));
-  return { step: by, snaps: settle ? await settle : [], scenes: scenesOf({ rows: [...down, ...up], info }, down.length) };
+  return { step: by, snaps: snap ? await findSnaps(open, size, { from, last }) : [], scenes: scenesOf({ rows: [...down, ...up], info }, down.length) };
 }
 
 // Down through `list` and back up in one tab.
@@ -163,7 +164,7 @@ async function sweep(page, list, stops, settleMs) {
 }
 
 // Where the page moves on by itself after a visitor stops: [{ from, to, at }], stops from..to all ending at `at`.
-async function findSnaps(open, size, { from, last }, waitMs = 3200) {
+async function findSnaps(open, size, { from, last }, waitMs = 3600) {
   if (!open || last <= from) return [];
   const by = Math.max(size.h * 0.3, (last - from) / 44);
   const stops = Array.from({ length: Math.floor((last - from) / by) + 1 }, (_, i) => Math.round(from + i * by));
@@ -177,10 +178,10 @@ async function findSnaps(open, size, { from, last }, waitMs = 3200) {
         // A turn of the wheel last, as a visitor would: some pages only settle after one.
         await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), Math.max(0, y - 40));
         await page.mouse.wheel(0, 40);
-        await page.waitForTimeout(500);
-        const a = await page.evaluate(() => scrollY);
         await page.waitForTimeout(waitMs);
-        ends.push([Math.round(a), await page.evaluate(() => Math.round(scrollY))]);
+        const b = await page.evaluate(() => Math.round(scrollY));
+        // 40 short or 40 over is the turn of the wheel, not taken or taken twice.
+        if (![0, -40, 40].some((d) => Math.abs(b - y - d) <= 4) && y < last) ends.push([y, b]);
       }
     } finally {
       await page.context().close();
@@ -194,11 +195,11 @@ async function findSnaps(open, size, { from, last }, waitMs = 3200) {
   return out;
 }
 
-const snapLine = (list) => list.map((s) => (s.from === s.to ? `stopping at ${s.from} ends at ${s.at} (the stretch around it is wider: look closer with --from and --to)` : `stopping between ${s.from} and ${s.to} ends at ${s.at}`)).join('; ');
+const snapLine = (list) => list.map((s) => `\n- ` + (s.from === s.to ? `stopping at ${s.from} ends at ${s.at} (the stretch around it is wider: look closer with --from and --to)` : `stopping between ${s.from} and ${s.to} ends at ${s.at}`)).join('');
 function snapText(a, b) {
-  if (!b) return a.length ? `The page settles by itself (scroll snap): ${snapLine(a)}.\n\n` : '';
-  const same = a.length === b.length && a.every((s) => b.some((t) => Math.abs(s.at - t.at) <= 8));
-  return same ? '' : `Scroll snap differs. Original: ${snapLine(a) || 'none'}. Rebuild: ${snapLine(b) || 'none'}.\n\n`;
+  if (!b) return a.length ? `The page settles by itself (scroll snap):${snapLine(a)}\n\n` : '';
+  const same = [[a, b], [b, a]].every(([p, q]) => p.every((s) => q.some((t) => Math.abs(s.at - t.at) <= 8)));
+  return same ? '' : `Scroll snap differs. Original:${snapLine(a) || ' none'}\n\nRebuild:${snapLine(b) || ' none'}\n\n`;
 }
 
 const show = (prop, v) => (prop === 'opacity' ? v.toFixed(2) : prop === 'video' ? `${v.toFixed(1)}s` : prop === 'w' ? `${Math.round(v)}px` : `${v > 0 ? '+' : ''}${Math.round(v)}px`);
@@ -236,6 +237,13 @@ function pairScenes(a, b, step) {
   const nearest = (s, fits) => [...left].filter((t) => t.prop === s.prop && fits(t)).sort((p, q) => Math.abs(p.from - s.from) - Math.abs(q.from - s.from))[0];
   const take = (s, t) => { if (t) { pairs.set(s, t); left.delete(t); } };
   for (const s of a) if (textOf(s)) take(s, nearest(s, (t) => textOf(t) === textOf(s)));
+  // The same thing drawn with another tag or file (an inline svg here, an <img> there) is known by where it is on the screen.
+  const together = (s, t) => {
+    const ys = Object.keys(s.place || {}).filter((y) => (t.place || {})[y]);
+    const near = ys.filter((y) => { const p = s.place[y], q = t.place[y]; return Math.abs(p[0] + p[2] / 2 - q[0] - q[2] / 2) < 24 && Math.abs(p[1] + p[3] / 2 - q[1] - q[3] / 2) < 24 && Math.abs(p[2] - q[2]) < Math.max(12, p[2] * 0.25); });
+    return ys.length > 0 && near.length >= ys.length * 0.6;
+  };
+  for (const s of a) if (!pairs.has(s) && s.prop !== 'pinned') take(s, nearest(s, (t) => together(s, t)));
   // Pictures, videos and stages have no words: the same kind of element, doing the same thing over the same stretch.
   for (const s of a) {
     if (pairs.has(s) || (textOf(s) && s.prop !== 'pinned')) continue;

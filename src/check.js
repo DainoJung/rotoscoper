@@ -54,8 +54,11 @@ function textNow({ ignore = null } = {}) {
   };
   const blocks = new Map();
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+  const spaced = new Set(); // text that a space comes before
+  for (let n = walk.nextNode(), space = true; n; n = walk.nextNode()) {
     const e = n.parentElement;
+    if (space || /^\s/.test(n.textContent)) spaced.add(n);
+    space = /\s$/.test(n.textContent);
     if (!n.textContent.trim() || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(e.tagName) || (ignore && e.closest(ignore))) continue;
     const b = boundary(e);
     if (!blocks.has(b)) blocks.set(b, []);
@@ -82,7 +85,7 @@ function textNow({ ignore = null } = {}) {
         if (!c || !c.width) continue;
         range.setEnd(n, m.index + m[0].length);
         const rects = range.getClientRects();
-        parts.push({ w: m[0], top: c.top, h: c.height, left: c.left, right: rects[rects.length - 1].right });
+        parts.push({ w: m[0], joins: !m.index && !spaced.has(n), top: c.top, h: c.height, left: c.left, right: rects[rects.length - 1].right });
       }
     }
     if (!parts.length || o < 0.5) continue;
@@ -93,13 +96,15 @@ function textNow({ ignore = null } = {}) {
       if (floor === null || mid > floor) { lines.push([]); floor = p.top + p.h; }
       // A word cut into letters, each its own element, is one word: nothing but a hair lies between them.
       const line = lines[lines.length - 1], last = line[line.length - 1];
-      if (last && p.left - last.right < p.h * 0.08 && p.left >= last.left) { last.w += p.w; last.right = p.right; } else line.push({ ...p });
+      if (last && p.joins && p.left - last.right < p.h * 0.08 && p.left >= last.left) { last.w += p.w; last.right = p.right; } else line.push({ ...p });
     }
     const s = getComputedStyle(nodes.reduce((a, n) => (n.textContent.trim().length > a.textContent.trim().length ? n : a)).parentElement);
     if (!b.hasAttribute('data-roto-text')) b.setAttribute('data-roto-text', String(T.next++));
     out.push({
-      id: +b.getAttribute('data-roto-text'), o, lines: lines.map((l) => l.map((p) => p.w).join(' ')), x: Math.round(Math.min(...parts.map((p) => p.left))), y: Math.round(r.top + scrollY), top: Math.round(r.top),
-      size: parseFloat(s.fontSize), weight: s.fontWeight, height: s.lineHeight, spacing: s.letterSpacing === 'normal' ? 0 : parseFloat(s.letterSpacing) * (s.letterSpacing.endsWith('%') ? parseFloat(s.fontSize) / 100 : 1), color: __rotoRgb(s.color),
+      id: +b.getAttribute('data-roto-text'), o, drawn: nodes[0].parentElement.namespaceURI.endsWith('svg'), // text along a path has no lines
+      lines: lines.map((l) => l.map((p) => p.w).join(' ')), x: Math.round(Math.min(...parts.map((p) => p.left))), y: Math.round(parts[0].top + scrollY), top: Math.round(parts[0].top), // of the words, not of a box that may have padding
+     
+      size: parseFloat(s.fontSize), weight: s.fontWeight, height: s.lineHeight, spacing: s.letterSpacing === 'normal' ? 0 : parseFloat(s.letterSpacing) * (s.letterSpacing.endsWith('%') ? parseFloat(s.fontSize) / 100 : 1), color: __rotoRgb(nodes[0].parentElement.namespaceURI.endsWith('svg') ? s.fill : s.color),
       clear: s.webkitTextFillColor, transform: s.textTransform, style: s.fontStyle, axes: s.fontVariationSettings,
       asked: s.fontFamily.split(',')[0].replace(/["']/g, '').trim(),
     });
@@ -165,14 +170,15 @@ function pairTexts(a, b) {
   for (const t of b) (byWords.get(words(t)) || byWords.set(words(t), []).get(words(t))).push(t);
   const pairs = [], alone = [], seenB = new Set();
   const byPlace = (l) => [...l].sort((p, q) => p.y - q.y || p.x - q.x);
-  const nth = new Map();
+  const taken = new Set();
   for (const t of byPlace(a)) {
     const k = words(t), l = byWords.get(k);
     if (!l) { alone.push(t); continue; }
-    const n = nth.get(k) || 0;
-    nth.set(k, n + 1);
     seenB.add(k);
-    if (byPlace(l)[n]) pairs.push([t, byPlace(l)[n]]);
+    // Said twice on the page: each goes with the one that lies nearest to it.
+    const far = (p) => Math.abs(p.x - t.x) + Math.abs(p.y - t.y) + (Math.abs(p.size - t.size) > 1 ? 200 : 0);
+    const free = l.filter((p) => !taken.has(p)).sort((p, q) => far(p) - far(q))[0];
+    if (free) { taken.add(free); pairs.push([t, free]); }
   }
   // The same words cut up differently (a line per element here, one element there) are not missing.
   const whole = (list) => byPlace(list).map(words).join('');
@@ -196,7 +202,7 @@ function sameColor(p, q) {
 function textDiff([a, b]) {
   const out = [];
   const say = (what, p, q) => out.push(`${what} ${p} → ${q}`);
-  if (a.lines.length !== b.lines.length || a.lines.some((l, i) => l.replace(/\s/g, '').toLowerCase() !== b.lines[i].replace(/\s/g, '').toLowerCase())) {
+  if (!a.drawn && (a.lines.length !== b.lines.length || a.lines.some((l, i) => l.replace(/\s/g, '').toLowerCase() !== b.lines[i].replace(/\s/g, '').toLowerCase()))) {
     const cut = (t) => t.lines.slice(0, 4).map((l) => (l.length > 26 ? `…${l.slice(-24)}` : l)).join(' / ');
     say('lines', `${a.lines.length} (${cut(a)})`, `${b.lines.length} (${cut(b)})`);
   }
@@ -218,7 +224,7 @@ const CONTROLS = 'a[href], button, [role=button], summary';
 const HOVERED = ['background', 'color', 'opacity', 'transform', 'shadow', 'border', 'filter', 'underline', 'width'];
 
 // Runs in the page: numbers every link and button that can be seen, once per label.
-function findControls({ selector, ignore, most }) {
+function findControls({ selector, ignore }) {
   const out = [], count = {};
   for (const e of document.querySelectorAll(selector)) {
     if (ignore && e.closest(ignore)) continue;
@@ -232,8 +238,8 @@ function findControls({ selector, ignore, most }) {
     count[k] = (count[k] || 0) + 1;
     if (count[k] > 2) continue;
     e.setAttribute('data-roto-control', String(out.length));
-    out.push({ id: out.length, key: `${k}:${count[k]}`, name, x: r.x, y: r.y + scrollY, w: r.width, h: r.height });
-    if (out.length >= most) break;
+    out.push({ id: out.length, key: `${k}:${count[k]}`, name, x: r.x, y: r.y + scrollY, w: r.width, h: r.height,
+      icons: [...e.querySelectorAll('svg, img')].map((i) => i.getBoundingClientRect()).filter((i) => i.width > 3 && i.width < 80).map((i) => [i.x - r.x, i.y - r.y, i.width, i.height].map(Math.round)) });
   }
   return out;
 }
@@ -263,14 +269,14 @@ function controlNow(id) {
 }
 
 // `part` of `parts`: the same list in every tab, each tab pointing at its share.
-async function hoverAll(page, { ignore, most = 60, waitMs = 380, part = 0, parts = 1, stay = false }) {
+async function hoverAll(page, { ignore, most = 90, waitMs = 380, part = 0, parts = 1, stay = false }) {
   await page.evaluate(installColors);
   if (!stay) await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
   await page.waitForTimeout(300);
-  const list = (await page.evaluate(findControls, { selector: CONTROLS, ignore, most })).filter((_, i) => i % parts === part);
+  const list = (await page.evaluate(findControls, { selector: CONTROLS, ignore })).filter((c) => [...c.key].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 9973, 7) % parts === part); // by name: a tab may see one control more than another
   const out = [];
   for (const c of list) {
-    await page.mouse.move(2, 2);
+    if (c.id >= most) { out.push({ ...c, over: null, changes: null }); continue; } // known by name, not pointed at
     const at = await page.evaluate(async (id) => {
       const e = document.querySelector(`[data-roto-control="${id}"]`);
       if (!e) return null;
@@ -284,7 +290,8 @@ async function hoverAll(page, { ignore, most = 60, waitMs = 380, part = 0, parts
       const over = top && top !== e && !e.contains(top) && !top.contains(e) ? `<${top.localName}${top.id ? `#${top.id}` : ''}${typeof top.className === 'string' && top.className ? `.${top.className.split(/\s+/)[0]}` : ''}>` : null;
       return { x, y, over, inside: y > 0 && y < innerHeight };
     }, c.id);
-    if (!at || !at.inside) continue;
+    if (!at || !at.inside) { out.push({ ...c, over: null, changes: null }); continue; }
+    await page.mouse.move(2, 2);
     const first = await page.evaluate(controlNow, c.id);
     await page.waitForTimeout(120);
     const before = await page.evaluate(controlNow, c.id);
@@ -335,6 +342,9 @@ function hoverDiff(a, b) {
   for (const o of a) {
     const r = theirs.get(o.key);
     if (!r) continue;
+    const pair = o.icons.length === r.icons.length ? o.icons.map((p, i) => [p, r.icons[i]]).find(([p, q]) => Math.abs(p[2] - q[2]) > 2 || Math.abs(p[3] - q[3]) > 2 || Math.abs(p[0] - q[0]) > 4 || Math.abs(p[1] - q[1]) > 4) : null;
+    if (pair) { const said = ([x, y, w, h]) => `icon ${w}x${h} at ${x},${y}`; rows.push([o.name, said(pair[0]), said(pair[1])]); }
+    if (!o.changes || !r.changes) continue;
     if (r.over && !o.over) { rows.push([o.name, 'can be pointed at', `${r.over} lies over it`]); continue; }
     if (o.over) continue;
     const p = distinct(o.changes), q = distinct(r.changes);
@@ -388,10 +398,13 @@ async function drawPair([left, right, laterLeft, laterRight, playing]) {
 
 // Where the rebuild shows what the original shows at this stop: a page that is 40px longer above is not another page below.
 function mappedStops(stops, pairs, viewHeight, end) {
+  const count = new Map();
+  for (const [a] of pairs) count.set(words(a), (count.get(words(a)) || 0) + 1);
+  const sure = pairs.filter(([a, b]) => count.get(words(a)) === 1 && Math.abs(a.x - b.x) < 40);
   return stops.map((y) => {
     const mid = y + viewHeight / 2;
-    const near = pairs.filter(([a]) => Math.abs(a.y - mid) < viewHeight * 0.6).map(([a, b]) => b.y - a.y).sort((p, q) => p - q);
-    const shift = near.length ? near[Math.floor(near.length / 2)] : 0;
+    const near = sure.filter(([a]) => Math.abs(a.y - mid) < viewHeight * 0.6).map(([a, b]) => b.y - a.y).sort((p, q) => p - q);
+    const shift = near.length > 1 ? near[Math.floor(near.length / 2)] : 0;
     return Math.max(0, Math.min(Math.abs(shift) < viewHeight ? y + shift : y, end));
   });
 }
@@ -470,8 +483,12 @@ async function checkViewport(browser, original, rebuild, { viewport, open, settl
   const blank = await browser.newPage();
   try {
     for (const [i, s] of a.shots.entries()) {
-      const mine = close(tops[i]) || taken[again.indexOf(tops[i])];
-      const { share, moving, data } = await blank.evaluate(drawPair, [s.data, mine.data, s.later, mine.later, [...s.playing, ...mine.playing]]);
+      const against = (mine) => blank.evaluate(drawPair, [s.data, mine.data, s.later, mine.later, [...s.playing, ...mine.playing]]);
+      let best = await against(close(tops[i]) || taken[again.indexOf(tops[i])]);
+      // Texts that move themselves can point to a wrong place: the same scroll is tried too, and the closer one counts.
+      const plain = !close(tops[i]) && close(s.y);
+      if (plain) { const other = await against(plain); if (other.share < best.share) best = other; }
+      const { share, moving, data } = best;
       const file = `${viewport}-${String(i).padStart(2, '0')}.jpg`;
       fs.writeFileSync(path.join(out, file), Buffer.from(data, 'base64'));
       const heading = a.texts.filter((t) => t.y >= s.y - 40 && t.y < s.y + view * 0.8).sort((p, q) => q.size - p.size)[0];
@@ -525,7 +542,7 @@ function report(r, { limit = 40 } = {}) {
   if (missing.length) out.push(`Only on the original: ${missing.slice(0, limit).map((t) => `"${short(t)}" (y${t.y})`).join(', ')}`, '');
   if (extra.length) out.push(`Only on the rebuild: ${extra.slice(0, limit).map((t) => `"${short(t)}" (y${t.y})`).join(', ')}`, '');
   if (r.hover) {
-    out.push(`### Hover (${r.hover.same} alike)`, '');
+    out.push(`### Links and buttons (${r.hover.same} hover alike)`, '');
     if (r.hover.rows.length) out.push('| On | Original only | Rebuild only |', '|---|---|---|', ...r.hover.rows.slice(0, limit).map((c) => `| ${c.map(cell).join(' | ')} |`), ...more(r.hover.rows.length), '');
     if (r.hover.unpaired.length) out.push(`Not found on the rebuild by its label: ${r.hover.unpaired.slice(0, 20).map((n) => `"${n.slice(0, 30)}"`).join(', ')}`, '');
   }

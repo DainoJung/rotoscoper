@@ -68,6 +68,8 @@ test('scroll finds by itself what the scroll drives, and leaves out what plays o
 test('texts pair by their words, however they are cut up, and colours by what is seen', () => {
   const t = (id, y, ...lines) => ({ id, y, x: 0, lines });
   const { pairs, missing, extra } = pairTexts([t(1, 0, 'Hello there', 'world'), t(2, 50, 'Only here'), t(3, 90, 'Twice'), t(4, 120, 'Twice')], [t(1, 0, 'Hello', 'there'), t(2, 20, 'world'), t(3, 90, 'Twice')]);
+  const twice = pairTexts([t(1, 10, 'Same'), { ...t(2, 12, 'Same'), x: 500 }], [{ ...t(1, 10, 'Same'), x: 500 }, t(2, 12, 'Same')]).pairs;
+  assert.ok(twice.every(([p, q]) => p.x === q.x), 'the nearer of two');
   assert.deepStrictEqual([pairs.length, missing.map((m) => m.lines[0]), extra.length], [1, ['Only here'], 0]);
   assert.ok(sameColor('rgb(10, 10, 10)', 'rgb(14, 12, 10)') && sameColor('rgba(0, 0, 0, 0)', 'rgba(255, 255, 255, 0)') && !sameColor('rgb(0, 0, 0)', 'rgb(40, 0, 0)'));
   assert.strictEqual(scenesTable({ step: 100, scenes: scenesOf({ rows: [], info: {} }, 0) }), 'Nothing on this page is driven by the scroll.');
@@ -80,8 +82,8 @@ test('a page that settles by itself is found out, a widget that will not be hidd
     <script>customElements.define('stub-born',class extends HTMLElement{connectedCallback(){this.attachShadow({mode:'open'}).innerHTML='<style>:host{display:block!important;position:fixed;inset:0;background:red;color:#fff}</style>Notice'}});
     let t;if(${snap})addEventListener('scroll',()=>{clearTimeout(t);if(Math.abs(scrollY-1500)<200&&scrollY!==1500)t=setTimeout(()=>scrollTo(0,1500),900)})</script>`;
   const a = write(dir, 'a.html', html(true)), b = write(dir, 'b.html', html(false));
-  assert.match(roto(dir, 'scroll', a, '--wait', '100', '--settle', '60'), /settles by itself \(scroll snap\): stopping between 1[34]\d\d and 1[56]\d\d ends at 1500/);
-  assert.match(roto(dir, 'scroll', a, b, '--wait', '100', '--settle', '60'), /Scroll snap differs\. Original: [^\n]*1500\. Rebuild: none/);
+  assert.match(roto(dir, 'scroll', a, '--wait', '100', '--settle', '60'), /settles by itself \(scroll snap\):\n- stopping between 1[34]\d\d and 1[56]\d\d ends at 1500/);
+  assert.match(roto(dir, 'scroll', a, b, '--wait', '100', '--settle', '60'), /Scroll snap differs\. Original:\n- [^\n]*1500\n\nRebuild: none/);
   const said = roto(dir, 'check', a, b, '--hide', 'stub-born', '--do', 'click text=Open', '--stay', '--viewport', 'desktop', '--settle', '100', '--wait', '300', '--out', path.join(dir, 'out'));
   assert.match(said, /text clean, hover clean, looks 0 of 1 stops differ/);
   assert.match(fs.readFileSync(path.join(dir, 'out/check.md'), 'utf8'), /Text \(3 of 3 alike\)[^]*"Hey"/);

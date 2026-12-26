@@ -83,7 +83,8 @@ async function openPage(browser, url, { viewport = 'desktop', waitMs = 1500, wai
   await hideOnLoad(context, hide);
   const page = await context.newPage();
   if (beforeGoto) beforeGoto(page);
-  await page.goto(url, { waitUntil, timeout: 60000 });
+  // On a busy machine a tab can hang where the next try is quick.
+  try { await page.goto(url, { waitUntil, timeout: 40000 }); } catch (e) { if (!/Timeout/.test(e.message)) throw e; await page.goto(url, { waitUntil, timeout: 60000 }); }
   if (waitMs) await page.waitForTimeout(waitMs);
   if (steps) await doSteps(page, steps);
   return page;
