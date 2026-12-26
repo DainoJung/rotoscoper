@@ -78,7 +78,7 @@ function videoList() {
     const r = v.getBoundingClientRect();
     const st = getComputedStyle(v);
     return {
-      url: v.currentSrc || v.src || (v.querySelector('source') || {}).src || null,
+      url: (v.currentSrc || v.src || (v.querySelector('source') || {}).src || '').split('#')[0] || null, // #t=0.01 is the same file
       poster: v.poster || null,
       rendered: [Math.round(r.width), Math.round(r.height)],
       fit: st.objectFit, position: st.objectPosition,

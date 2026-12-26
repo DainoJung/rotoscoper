@@ -17,7 +17,9 @@
 
 // Runs in the page: starts a recorder that gives every element a number and keeps its samples.
 function installRecorder() {
-  const ids = new Map();
+  const ids = new Map(), paths = new Map();
+  // The same element has the same path in every tab, so what the tabs see of it can be put together.
+  const pathTo = (e) => { let s = ''; for (let p = e; p && p !== document.body; p = p.parentElement || p.getRootNode().host) s = `${p.localName}${p.parentNode ? [...p.parentNode.children].indexOf(p) : ''}/${s}`; return s; };
   const rows = [];
   const pins = new Set();
   const media = new Set(['IMG', 'SVG', 'VIDEO', 'CANVAS']);
@@ -50,7 +52,7 @@ function installRecorder() {
         const pin = pins.has(e);
         if (!paints && !pin) continue;
         const r = e.getBoundingClientRect();
-        if (!ids.has(e)) { if (ids.size >= 3000) continue; ids.set(e, ids.size); }
+        if (!ids.has(e)) { if (ids.size >= 3000) continue; const at = pathTo(e); ids.set(e, paths.has(at) ? `${at}#${ids.size}` : at); paths.set(at, e); }
         const near = r.bottom > -innerHeight / 2 && r.top < innerHeight * 1.5;
         const v = { x: r.x, y: r.y, w: r.width, h: r.height, o: +s.o.toFixed(2), on: r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth && r.width > 1 && r.height > 1 };
         if (e.tagName === 'VIDEO') Object.assign(v, { t: +e.currentTime.toFixed(2), still: e.paused });
@@ -81,7 +83,7 @@ function scenesOf({ rows, info }, turn) {
   const both = down.filter((r) => up.has(r.y)).map((r) => [r, up.get(r.y)]);
   const value = (row, id, prop) => {
     const v = row.at[id];
-    if (!v || (prop !== 'opacity' && !v.on)) return null;
+    if (!v || (prop !== 'opacity' && (!v.on || v.o < 0.05))) return null; // the parts of a closed menu ride along unseen
     if (prop === 'opacity') return v.on || v.o === 0 ? v.o : null;
     if (prop === 'video') return v.t === undefined ? null : v.t;
     if (prop === 'w') return v.w;
@@ -117,13 +119,32 @@ function scenesOf({ rows, info }, turn) {
   return found;
 }
 
-async function scrollScenes(page, { from = 0, to = null, step = null, settleMs = 350, maxStops = 90 } = {}) {
+/** `open` gives a fresh page of the same address: long pages are looked at in three tabs at once. */
+async function scrollScenes(page, { from = 0, to = null, step = null, settleMs = 350, maxStops = 90, open = null, snap = true } = {}) {
   const size = await page.evaluate(() => ({ h: innerHeight, end: Math.max(0, document.documentElement.scrollHeight - innerHeight) }));
   const last = Math.min(to === null ? size.end : to, size.end);
   const by = Math.max(step || Math.round(size.h / 4), Math.ceil((last - from) / maxStops));
   const stops = [];
   for (let y = from; y < last; y += by) stops.push(y);
   stops.push(last);
+  const parts = open && stops.length > 15 ? 3 : 1, each = Math.ceil(stops.length / parts);
+  // One stop is shared, so a change across the seam is not lost.
+  const lists = Array.from({ length: parts }, (_, i) => stops.slice(Math.max(0, i * each - 1), (i + 1) * each)).filter((l) => l.length);
+  const settle = snap ? findSnaps(open, size, { from, last }) : null;
+  const seen = await Promise.all(lists.map(async (list, i) => {
+    const tab = i ? await open() : page;
+    try { return await sweep(tab, list, stops, settleMs); } finally { if (i) await tab.context().close(); }
+  }));
+  const info = Object.assign({}, ...seen.map((s) => s.info));
+  // A box that sticks in one stretch only is a pin for what lies in it everywhere.
+  for (const s of seen) for (const [id, v] of Object.entries(s.info)) { info[id].sticks = info[id].sticks || v.sticks; info[id].fixed = info[id].fixed && v.fixed; if (v.pin !== null) info[id].pin = v.pin; }
+  const merge = (pick) => { const rows = new Map(); for (const s of seen) for (const r of pick(s)) rows.set(r.y, { y: r.y, at: { ...(rows.get(r.y) || {}).at, ...r.at } }); return [...rows.values()].sort((a, b) => a.y - b.y); };
+  const down = merge((s) => s.rows.slice(0, s.turn)), up = merge((s) => s.rows.slice(s.turn));
+  return { step: by, snaps: settle ? await settle : [], scenes: scenesOf({ rows: [...down, ...up], info }, down.length) };
+}
+
+// Down through `list` and back up in one tab.
+async function sweep(page, list, stops, settleMs) {
   // Once through first, so what loads late is there on both passes.
   for (const y of stops.filter((_, i) => i % 3 === 0)) { await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), y); await page.waitForTimeout(120); }
   await page.evaluate(installRecorder);
@@ -134,11 +155,50 @@ async function scrollScenes(page, { from = 0, to = null, step = null, settleMs =
       await page.evaluate(() => window.__rotoScenes.sample());
     }
   };
-  await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), from);
+  await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), list[0]);
   await page.waitForTimeout(settleMs * 2);
-  await pass(stops);
-  await pass([...stops].reverse());
-  return { step: by, scenes: scenesOf(await page.evaluate(() => window.__rotoScenes.take()), stops.length) };
+  await pass(list);
+  await pass([...list].reverse());
+  return { ...(await page.evaluate(() => window.__rotoScenes.take())), turn: list.length };
+}
+
+// Where the page moves on by itself after a visitor stops: [{ from, to, at }], stops from..to all ending at `at`.
+async function findSnaps(open, size, { from, last }, waitMs = 3200) {
+  if (!open || last <= from) return [];
+  const by = Math.max(size.h * 0.3, (last - from) / 44);
+  const stops = Array.from({ length: Math.floor((last - from) / by) + 1 }, (_, i) => Math.round(from + i * by));
+  const ends = [];
+  await Promise.all([0, 1, 2, 3, 4, 5].map(async (k) => {
+    const mine = stops.filter((_, i) => i % 6 === k);
+    if (!mine.length) return;
+    const page = await open();
+    try {
+      for (const y of mine) {
+        // A turn of the wheel last, as a visitor would: some pages only settle after one.
+        await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), Math.max(0, y - 40));
+        await page.mouse.wheel(0, 40);
+        await page.waitForTimeout(500);
+        const a = await page.evaluate(() => scrollY);
+        await page.waitForTimeout(waitMs);
+        ends.push([Math.round(a), await page.evaluate(() => Math.round(scrollY))]);
+      }
+    } finally {
+      await page.context().close();
+    }
+  }));
+  const out = [];
+  for (const [a, b] of ends.filter(([p, q]) => Math.abs(p - q) > 4).sort((p, q) => p[0] - q[0])) {
+    const same = out.find((s) => Math.abs(s.at - b) <= 4);
+    if (same) { same.from = Math.min(same.from, a); same.to = Math.max(same.to, a); } else out.push({ from: a, to: a, at: b });
+  }
+  return out;
+}
+
+const snapLine = (list) => list.map((s) => (s.from === s.to ? `stopping at ${s.from} ends at ${s.at} (the stretch around it is wider: look closer with --from and --to)` : `stopping between ${s.from} and ${s.to} ends at ${s.at}`)).join('; ');
+function snapText(a, b) {
+  if (!b) return a.length ? `The page settles by itself (scroll snap): ${snapLine(a)}.\n\n` : '';
+  const same = a.length === b.length && a.every((s) => b.some((t) => Math.abs(s.at - t.at) <= 8));
+  return same ? '' : `Scroll snap differs. Original: ${snapLine(a) || 'none'}. Rebuild: ${snapLine(b) || 'none'}.\n\n`;
 }
 
 const show = (prop, v) => (prop === 'opacity' ? v.toFixed(2) : prop === 'video' ? `${v.toFixed(1)}s` : prop === 'w' ? `${Math.round(v)}px` : `${v > 0 ? '+' : ''}${Math.round(v)}px`);
@@ -192,7 +252,8 @@ function scenesTable(a, b = null, { limit = 60 } = {}) {
     return [head, head.replace(/[^|]+/g, '---'), ...[...groups].slice(0, limit).map(([k, names]) => `| ${names[0]}${names.length > 1 ? ` (and ${names.length - 1} more)` : ''} | ${k} |`),
       ...(groups.size > limit ? [`\n${groups.size - limit} more (--limit)`] : [])].join('\n');
   };
-  if (!b) return a.scenes.length ? table('| Element | What | Where |', a.scenes.map((s) => [s.name, WHAT[s.prop], line(s)])) : 'Nothing on this page is driven by the scroll.';
+  const snaps = snapText(a.snaps || [], b && (b.snaps || []));
+  if (!b) return snaps + (a.scenes.length ? table('| Element | What | Where |', a.scenes.map((s) => [s.name, WHAT[s.prop], line(s)])) : 'Nothing on this page is driven by the scroll.');
   const { pairs, extra } = pairScenes(a.scenes, b.scenes, a.step);
   const rows = [];
   let same = 0;
@@ -202,8 +263,8 @@ function scenesTable(a, b = null, { limit = 60 } = {}) {
     else rows.push([s.name, WHAT[s.prop], line(s), t ? line(t) : 'does not do this', gap || '']);
   }
   for (const t of extra) rows.push([t.name, WHAT[t.prop], 'does not do this', line(t), '']);
-  if (!rows.length) return `All ${same} scroll-driven changes match.`;
-  return `${same} of ${a.scenes.length} scroll-driven changes match.\n\n${table('| Element | What | Original | Rebuild | Furthest apart |', rows)}`;
+  if (!rows.length) return `${snaps}All ${same} scroll-driven changes match.`;
+  return `${snaps}${same} of ${a.scenes.length} scroll-driven changes match.\n\n${table('| Element | What | Original | Rebuild | Furthest apart |', rows)}`;
 }
 
 module.exports = { scrollScenes, scenesOf, scenesTable };

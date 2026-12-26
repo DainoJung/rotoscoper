@@ -170,15 +170,17 @@ function extractCss(css) {
     }
     if (/:hover/.test(r.prelude)) out.hovers.push({ selector: where, body: clip(r.body, 260) });
   }
+  // The same rule in two stylesheets is one rule.
+  for (const k of Object.keys(out)) { const seen = new Set(); out[k] = out[k].filter((v) => { const s = JSON.stringify(v); return !seen.has(s) && seen.add(s); }); }
   return out;
 }
 
-function callsAfter(js, pattern, max = 60) {
+function callsAfter(js, pattern, max = 60, fits = null) {
   const out = [];
   for (const m of js.matchAll(pattern)) {
     const at = m.index + m[0].length - 1;
     const body = grabBalanced(js, at);
-    if (body) out.push(clip(m[0].slice(0, -1) + body, 360));
+    if (body && (!fits || fits(body))) out.push(clip(m[0].slice(0, -1) + body, 360));
     if (out.length >= max) break;
   }
   return out;
@@ -186,7 +188,9 @@ function callsAfter(js, pattern, max = 60) {
 
 function extractGsap(js) {
   return {
-    tweens: callsAfter(js, /\bgsap\.(to|from|fromTo|set|timeline)\s*\(/g),
+    tweens: [...new Set([...callsAfter(js, /\bgsap\.(to|from|fromTo|set|timeline)\s*\(/g),
+      // A bundler renames gsap (`_.to(`, `(0,e.default).from(`), and a timeline goes by any name: known by what is passed.
+      ...callsAfter(js, /(?<!\bgsap)\.(to|from|fromTo|timeline)\s*\(/g, 120, (body) => /\b(scrollTrigger|stagger|autoAlpha|yPercent|xPercent)\s*:|\bduration\s*:[^]*\bease\s*:|\bease\s*:[^]*\bduration\s*:/.test(body))])],
     scrollTriggers: [...callsAfter(js, /\bScrollTrigger\.create\s*\(/g), ...callsAfter(js, /\bscrollTrigger\s*:\s*\{/g)],
   };
 }

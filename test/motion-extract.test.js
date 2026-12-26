@@ -80,3 +80,10 @@ test('a stylesheet that cannot be read to its end takes nothing from the next on
   assert.deepStrictEqual(out.keyframes.map((k) => k.name), ['fade']);
   assert.ok(m.cssRules('.a{color:red').cutShort && !m.cssRules('.a{color:red}').cutShort);
 });
+
+test('GSAP is read under the names a bundler gives it, and a rule in two stylesheets is one rule', () => {
+  const { extractGsap: gsap, extractCss: css } = require('../src/motion-extract.js');
+  const { tweens } = gsap('n.default.to(".a",{y:20,duration:.6,ease:"power2.out"});t.fromTo(e,{yPercent:100},{yPercent:0});Array.from({length:3});r.from(x,"utf8")');
+  assert.deepStrictEqual(tweens, ['.to(".a",{y:20,duration:.6,ease:"power2.out"})', '.fromTo(e,{yPercent:100},{yPercent:0})']);
+  assert.strictEqual(css(['a{transition:color 1s}', 'a{transition:color 1s}']).transitions.length, 1);
+});
