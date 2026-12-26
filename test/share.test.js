@@ -314,7 +314,7 @@ test("the skill's working material stays out of the code, and a project's own sp
 
 test('files the page asks for only later are in the live copy when it serves them as they are', async () => {
   const dir = tmp();
-  write(dir, 'index.html', '<title>x</title><section data-roto-kind="hero" style="height:400px">hi</section>');
+  write(dir, 'index.html', '<title>x</title><section data-roto-kind="hero" style="height:400px">hi</section><video muted></video><script>fetch("/js/scene.js").then((r) => r.blob()).then((b) => { const u = URL.createObjectURL(b); document.querySelector("video").src = u; return fetch(u); })</script>');
   write(dir, 'public/slides/2 b.webp', 'later');
   write(dir, 'js/scene.js', 'export const scene = 2;');
   write(dir, 'js/changed.js', 'export const source = 1;');
