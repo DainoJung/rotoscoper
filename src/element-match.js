@@ -14,7 +14,7 @@
  * Leaves are what a visitor sees: images, SVGs, videos, canvases, elements
  * with their own text, and elements painted with a background image.
  */
-function visibleElements({ selector = null, leavesOnly = false, minSize = 8, minOpacity = 0.3, limit = 0 } = {}) {
+function visibleElements({ selector = null, leavesOnly = false, minSize = 8, minOpacity = 0.3, limit = 0, detail = false } = {}) {
   const opacity = (e) => {
     let o = 1;
     for (let p = e; p && p !== document.documentElement; p = p.parentElement) o *= +getComputedStyle(p).opacity;
@@ -36,7 +36,14 @@ function visibleElements({ selector = null, leavesOnly = false, minSize = 8, min
     const r = e.getBoundingClientRect();
     if (r.width < minSize || r.height < minSize || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;
     if ((leavesOnly && !leaf(e)) || opacity(e) < minOpacity) continue;
-    found.push({ i, sel: path(e), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
+    let more = '';
+    if (detail) {
+      const o = opacity(e), s = getComputedStyle(e);
+      const m = s.transform === 'none' ? null : new DOMMatrix(s.transform);
+      const scale = m && Math.hypot(m.a, m.b), turn = m && Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI);
+      more = `${o < 0.995 ? ` o${o.toFixed(2)}` : ''}${m && Math.abs(scale - 1) > 0.004 ? ` s${scale.toFixed(2)}` : ''}${turn ? ` turn${turn}` : ''}${e.tagName === 'VIDEO' ? ` t${e.currentTime.toFixed(2)}s` : ''}`;
+    }
+    found.push({ i, ...(more ? { more } : {}), sel: path(e), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
     if (limit && found.length >= limit) break;
   }
   return found;

@@ -24,7 +24,7 @@
 - `roto measure` scrolls through the page once so lazy content mounts, then brings each section into view and lets it settle before measuring it. Raise `--settle` when entrances are slow.
 - Sections are found as full-width blocks with full-width siblings. When the page wraps everything in one block, pass `--sections 'main > section'` or whatever selector names them.
 - Measure desktop, tablet and phone: `--viewport desktop|tablet|phone`. Tablet and phone also turn on touch, as a real device does.
-- For scroll-driven scenes, `roto scroll` records positions at fixed scrollY values; elements keep the same `#index` at every point.
+- `roto scroll <url>` goes down the page and back up. What has the same value at the same scrollY both times is driven by the scroll; entrances and loops are left out. With `--selector` and `--points` it follows chosen elements, which keep the same `#index` at every point; a faded one shows its opacity (`o0.40`), a video its time (`t1.20s`).
 - For main cards and buttons, `roto hover` records each value that changes on hover.
 
 ### Assets
@@ -60,6 +60,8 @@ Identical conditions matter more than anything else:
 - the latest build: AI builder preview links can stay pinned to an old build ([pitfalls.md](pitfalls.md)).
 
 What `roto compare` matches: sections are aligned like a text diff, so one missing section does not shift every one after it, and blocks are paired by position and size whatever their tag (a `DIV` in the original may be an `IMG` in the rebuild).
+
+What `roto check` matches: texts are paired by their words, whatever the markup, and the rebuild is pictured where it shows the same texts, so a page that is longer above does not make everything below look wrong. Same style on ten texts is one row. In the pictures, what moves on its own is red too: judge those by eye.
 
 ## 6. Fix
 

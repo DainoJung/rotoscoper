@@ -137,7 +137,8 @@ npx -y rotoscoper bench bench/sites.json --json results.json --image results.png
 | `roto extract <url>` | 배포된 페이지에 담긴 모션 값: CSS, JS 스프링, GSAP, Framer, Webflow |
 | `roto measure <url>` | 각 섹션과 그 안의 블록: x, y, 크기, radius, 폰트 크기 |
 | `roto compare <original> <rebuild>` | 레이아웃 차이 표. 양쪽 모두 URL이나 저장해 둔 `measure` 결과를 받습니다. 여러 뷰포트(`--viewport desktop,tablet,phone`)를 한 번에 돌리고, 원본 측정 결과는 라운드 사이에 재사용합니다(다시 재려면 `--fresh`) |
-| `roto scroll <url>... --selector <css> --points 0,450,900` | 각 scrollY에서의 요소 위치 |
+| `roto check <original> <rebuild>` | 박스 측정으로는 보이지 않는 것을 세 뷰포트에서 한 번에 확인합니다. 줄바꿈, 실제로 렌더링된 폰트, 글자 스타일, 모든 링크와 버튼의 호버, 차이를 표시한 두 페이지의 나란한 화면, 리빌드의 오류 |
+| `roto scroll <original> [rebuild]` | 스크롤에 따라 움직이고, 흐려지고, 고정되고, 재생되는 요소를 스스로 찾아 리빌드와 다른 곳을 보여 줍니다. `--selector <css> --points 0,450,900`을 쓰면 고른 요소만 따라갑니다 |
 | `roto hover <url>... --at x,y [--scroll y]` | 카드에 호버했을 때 바뀌는 computed style |
 | `roto trace <url> --label name=<css> --out a.json` | 페이지가 커밋된 순간부터 고른 요소의 모든 프레임 |
 | `roto trace-diff a.json b.json --anchor <name>` | 각 페이지 자체의 모션 시작점에 맞춘 타이밍 차이 |
