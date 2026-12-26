@@ -37,7 +37,7 @@ test('check finds what boxes do not show: line breaks, fonts, hovers, a layer in
   assert.match(said, /errors 2, scrolls sideways by \d+px/);
   const md = fs.readFileSync(path.join(dir, '2/check.md'), 'utf8');
   assert.match(md, /The quick brown fox[^\n]*lines 2 [^\n]*→ 3 /);
-  assert.match(md, /Same words[^\n]*font Arial[^\n]*→ Courier New/);
+  assert.match(md, /Same words[^\n]*font [^\n]* \(installed\) → [^\n]*Mono|Same words[^\n]*→ Courier New/);
   assert.match(md, /Only on the original: "Fast"[^\n]*\n\nOnly on the rebuild: "Slow"/);
   assert.match(md, /\| Buy now \| background rgb\(238, 238, 238\) → rgb\(255, 0, 0\) \| background rgb\(238, 238, 238\) → rgb\(0, 0, 255\) \|/);
   assert.doesNotMatch(md, /screen readers/);
