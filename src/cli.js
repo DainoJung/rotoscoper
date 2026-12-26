@@ -6,7 +6,7 @@ const { measure, scrollPage } = require('./section-geometry.js');
 const { compareDumps, compareStats, parseDump } = require('./compare.js');
 const { extract } = require('./motion-extract.js');
 const { scrollSequence } = require('./scroll-sequence.js');
-const { hoverProbe, hoverEffects } = require('./hover-probe.js');
+const { hoverProbe, hoverEffects, underPoint } = require('./hover-probe.js');
 const { visibleElements } = require('./element-match.js');
 const { traceMotion, compareTraces } = require('./motion-trace.js');
 const { captureFrames, writeStrip } = require('./frame-strip.js');
@@ -24,6 +24,7 @@ const { buildReport } = require('./report.js');
 const BROWSER = {
   viewport: { type: 'string', default: 'desktop', help: 'desktop (1440x900), tablet (810x1080), phone (390x844) or WIDTHxHEIGHT' },
   wait: { type: 'string', default: '1500', help: 'ms to wait after the page loads' },
+  hide: { type: 'string', help: 'CSS selector for what to take out of the page before looking at it, such as a cookie banner' },
   'storage-state': { type: 'string', help: 'sign-in to use, for pages behind a login: a Playwright storage state file, made with `npx playwright codegen --save-storage=auth.json <url>`' },
 };
 const OUT = { out: { type: 'string', short: 'o', help: 'write to this file instead of stdout' } };
@@ -48,7 +49,7 @@ function labels(list) {
 function browserOptions(values) {
   const storageState = values['storage-state'] || null;
   if (storageState && !fs.existsSync(storageState)) throw new Error(`no storage state file at ${storageState}: make one with npx playwright codegen --save-storage=${storageState} <url>`);
-  return { viewport: values.viewport, waitMs: +values.wait, storageState };
+  return { viewport: values.viewport, waitMs: +values.wait, storageState, hide: values.hide || null };
 }
 
 function emit(text, out) {
@@ -73,10 +74,10 @@ function need(positionals, count, usage) {
   if (positionals.length < count) throw new Error(`usage: roto ${usage}`);
 }
 
-async function recordTrace(url, { viewport, labels: named, durationMs, storageState = null }) {
+async function recordTrace(url, { viewport, labels: named, durationMs, storageState = null, hide = null }) {
   const browser = await launch();
   try {
-    const warm = await openPage(browser, url, { viewport, waitMs: 1000, storageState });
+    const warm = await openPage(browser, url, { viewport, waitMs: 1000, storageState, hide });
     const page = await warm.context().newPage();
     await warm.close();
     await page.goto(url, { waitUntil: 'commit', timeout: 60000 });
@@ -120,6 +121,7 @@ const COMMANDS = {
       viewport: { type: 'string', default: 'desktop', help: 'desktop, tablet, phone or WIDTHxHEIGHT; several, comma-separated, are measured at once' },
       sections: { type: 'string', help: 'CSS selector for the sections (used on both sides)' },
       settle: { type: 'string', default: '1000', help: 'ms to let each section settle in view' },
+      ignore: { type: 'string', help: 'CSS selector for what moves on its own (a carousel, a rotating deck), left out on both sides; list both pages\' selectors with a comma' },
       tol: { type: 'string', default: '4', help: 'px tolerance for position and size' },
       'font-tol': { type: 'string', default: '0.5', help: 'px tolerance for font size' },
       'radius-tol': { type: 'string', default: '1', help: 'px tolerance for corner radius' },
@@ -130,13 +132,13 @@ const COMMANDS = {
       const sides = positionals.slice(0, 2);
       const viewports = String(values.viewport).split(',').map((v) => v.trim()).filter(Boolean);
       const tol = { pos: +values.tol, size: +values.tol, font: +values['font-tol'], radius: +values['radius-tol'] };
-      const measureOpts = { sectionSelector: values.sections || null, settleMs: +values.settle };
+      const measureOpts = { sectionSelector: values.sections || null, settleMs: +values.settle, ...(values.ignore ? { ignore: values.ignore } : {}) };
       const one = async (viewport) => {
         const opts = { ...browserOptions(values), viewport };
         const side = async (s, i) => {
           if (!isUrl(s)) return { dump: fs.readFileSync(s, 'utf8'), cached: null };
           // The original does not change between rounds: reuse its measurement (spec/.roto/cache) unless --fresh.
-          const key = i === 0 ? { url: s, viewport, ...measureOpts, ...(opts.storageState ? { signedIn: opts.storageState } : {}) } : null;
+          const key = i === 0 ? { url: s, viewport, ...measureOpts, ...(opts.hide ? { hide: opts.hide } : {}), ...(opts.storageState ? { signedIn: opts.storageState } : {}) } : null;
           const hit = key && !values.fresh ? measureCache.get(key) : null;
           if (hit) return { dump: hit.dump, cached: hit.at };
           const [dump] = await withPages([s], opts, (page) => measure(page, measureOpts));
@@ -196,7 +198,7 @@ const COMMANDS = {
       if (!values.at) throw new Error(`usage: roto ${this.usage}`);
       const [x, y] = numbers(values.at, 'at');
       const opts = { scrollY: +values.scroll, x, y, settleMs: +values.settle };
-      const results = await withPages(positionals, browserOptions(values), async (page) => (await hoverProbe(page, opts)) || 'no change on hover');
+      const results = await withPages(positionals, browserOptions(values), async (page) => (await hoverProbe(page, opts)) || `no change on hover. Under the point: ${await underPoint(page, opts)}`);
       emit(sideBySide(positionals, results), values.out);
     },
   },
@@ -210,7 +212,7 @@ const COMMANDS = {
     },
     async run({ positionals, values }) {
       need(positionals, 1, this.usage);
-      const trace = await recordTrace(positionals[0], { viewport: values.viewport, labels: labels(values.label), durationMs: +values.duration, storageState: browserOptions(values).storageState });
+      const trace = await recordTrace(positionals[0], { viewport: values.viewport, labels: labels(values.label), durationMs: +values.duration, storageState: browserOptions(values).storageState, hide: values.hide || null });
       emit(JSON.stringify(trace), values.out);
     },
   },
@@ -286,6 +288,7 @@ const COMMANDS = {
     summary: 'Record the pages side by side (or in a grid) with the same load, scrolls and hovers, as an MP4 or GIF',
     options: {
       viewport: BROWSER.viewport,
+      hide: BROWSER.hide,
       out: { type: 'string', short: 'o', help: 'MP4 or GIF file to write' },
       labels: { type: 'string', help: 'comma-separated name per pane (default Original, then each host)' },
       steps: { type: 'string', default: DEFAULT_STEPS, help: '"wait <ms>", "scroll <px|end>", "hover <x>,<y>" separated by ";", done on every page at once' },
@@ -297,7 +300,7 @@ const COMMANDS = {
       need(positionals, 2, this.usage);
       if (!values.out) throw new Error(`usage: roto ${this.usage}`);
       const { seconds, frames } = await showcase(positionals, {
-        out: values.out, viewport: values.viewport, steps: values.steps, speed: +values.speed, grid: values.grid, width: +values.width,
+        out: values.out, viewport: values.viewport, steps: values.steps, speed: +values.speed, grid: values.grid, width: +values.width, hide: values.hide || null,
         labels: values.labels ? values.labels.split(',').map((s) => s.trim()) : null,
       });
       process.stderr.write(`wrote ${values.out} (${seconds} s, ${frames.join(' / ')} frames captured)\n`);
@@ -357,7 +360,7 @@ const COMMANDS = {
       const browser = await launch();
       try {
         const { storageState } = browserOptions({ ...values, wait: 0 });
-        const manifest = await collectAssets(openPage, browser, positionals[0], { viewport: values.viewport, sectionSelector: values.section, dir: values.dir, storageState });
+        const manifest = await collectAssets(openPage, browser, positionals[0], { viewport: values.viewport, sectionSelector: values.section, dir: values.dir, storageState, hide: values.hide || null });
         emit(JSON.stringify(manifest, null, 2), values.out);
         console.log(summary(manifest));
         return {

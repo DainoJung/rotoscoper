@@ -20,8 +20,8 @@ The CLI sends anonymous usage data (the command, the sites' domains, numbers suc
 | Command | Gives |
 |---|---|
 | `roto extract <url>` | Motion values from the published HTML, CSS and JS: Framer appear effects and hover variants, CSS keyframes and transitions, GSAP tweens and ScrollTriggers, Webflow interactions, JS springs |
-| `roto measure <url>` | Each section and the blocks in it: x, y, size, radius, font size, line height, letter spacing |
-| `roto compare <original> <rebuild>` | A table of every layout difference; each side is a URL or a saved `measure` dump. `--viewport desktop,tablet,phone` does all three at once; the original's measurement is reused for 12 hours (`--fresh` measures it again) |
+| `roto measure <url>` | Each section and the blocks in it: x, y, size, radius, font size, line height, letter spacing, weight and variable-font axes |
+| `roto compare <original> <rebuild>` | A table of every layout difference; each side is a URL or a saved `measure` dump. `--viewport desktop,tablet,phone` does all three at once; the original's measurement is reused for 12 hours (`--fresh` measures it again); `--ignore <css>` leaves out what moves on its own, such as a rotating deck |
 | `roto scroll <url>... --selector <css> --points 0,450,900` | Element positions at each scrollY, for sticky stages, parallax and flying cards |
 | `roto hover <url>... --at x,y --scroll <y>` | Computed styles that change when the card under that point is hovered |
 | `roto trace <url> --label name=<css> --out a.json` | Every frame of the chosen elements from the moment the page commits |
@@ -34,13 +34,13 @@ The CLI sends anonymous usage data (the command, the sites' domains, numbers suc
 | `roto sharing [on\|off]` | Whether the user shares finished rebuilds: the question to ask them once, or their saved answer |
 | `roto report` | What the rebuild took, from the run log: compare rounds per page and viewport, what is still off, time, failures and, under Claude Code, tokens |
 
-Browser commands take `--viewport desktop|tablet|phone|WxH` (1440×900, 810×1080, 390×844) and `--wait <ms>`. `roto <command> --help` lists every option.
+Browser commands take `--viewport desktop|tablet|phone|WxH` (1440×900, 810×1080, 390×844) `--wait <ms>`, and `--hide <css>` for what covers the original and is not part of the rebuild, such as a cookie banner. `roto <command> --help` lists every option.
 
 For a page behind a login, ask the user to sign in once with `mkdir -p ~/.roto && npx playwright codegen --save-storage=$HOME/.roto/auth.json <url>` (a browser opens; they sign in and close it), then pass `--storage-state $HOME/.roto/auth.json` to the browser commands and `roto assets`. The file holds their session: keep it outside the project, never commit or share it, and never read it out.
 
 ## Workflow
 
-Keep the material in `spec/` in the project, and run every roto command from the project folder: each one is then logged in `spec/.roto/runs.jsonl` (local only), which `roto report` reads. After each step, write what is done, what still differs and what comes next to `spec/PROGRESS.md`; read it first when resuming.
+Keep the material in `spec/` in the project (`roto share` leaves that folder out), and run every roto command from the project folder: each one is then logged in `spec/.roto/runs.jsonl` (local only), which `roto report` reads. After each step, write what is done, what still differs and what comes next to `spec/PROGRESS.md`; read it first when resuming.
 
 **Ask about sharing first, once.** Before anything else, run `roto sharing`.
 

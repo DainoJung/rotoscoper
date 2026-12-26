@@ -55,7 +55,7 @@ function findSections(opts = {}) {
 // `{ maxBlocks }` from an element handle's `evaluate`.
 function measureSection(a, b) {
   const own = a instanceof Element;
-  const { path = [], maxBlocks = 45 } = (own ? b : a) || {};
+  const { path = [], maxBlocks = 45, ignore = null } = (own ? b : a) || {};
   const s = own ? a : path.reduce((e, i) => (e ? e.children[i] : null), document.body);
   if (!s) return '';
   const W = innerWidth;
@@ -65,23 +65,30 @@ function measureSection(a, b) {
     /^H[1-3]$/.test(e.tagName) || e.tagName === 'IMG' || e.tagName === 'VIDEO';
   const r = s.getBoundingClientRect();
   const y0 = r.y + scrollY;
-  const name = s.getAttribute('data-framer-name') || s.id || s.getAttribute('aria-label') || s.tagName;
+  // A plain <section> goes by its heading, so rows of a table can be told apart.
+  const heading = s.querySelector('h1, h2, h3');
+  const title = heading ? (heading.innerText || '').replace(/[\s|]+/g, ' ').trim().slice(0, 40) : '';
+  const name = s.getAttribute('data-framer-name') || s.id || s.getAttribute('aria-label') || title || s.tagName;
   const out = [`\n## ${name} — y${Math.round(y0)} h${Math.round(r.height)}`];
   const seen = new Set();
+  let room = maxBlocks;
   for (const e of s.querySelectorAll('*')) {
+    if (ignore && e.closest(ignore)) continue;
     const q = e.getBoundingClientRect();
     if (q.width < 40 || q.height < 16 || q.width > W - 10) continue;
     const st = getComputedStyle(e);
     if (!isBlock(e, st)) continue;
     const key = `${Math.round(q.x)},${Math.round(q.y + scrollY - y0)},${Math.round(q.width)}x${Math.round(q.height)}`;
     if (seen.has(key)) continue;
+    // A heading is always kept: a wall of images before it must not push it past the limit.
+    if (room <= 0 && !/^H[1-3]$/.test(e.tagName)) continue;
+    room--;
     seen.add(key);
     const label = () => (e.getAttribute('aria-label') || e.innerText).replace(/\s+/g, ' ').trim().slice(0, 30);
     const font = /^H[1-6]$/.test(e.tagName)
-      ? ` fs${st.fontSize} lh${st.lineHeight} ls${st.letterSpacing} "${label()}"`
+      ? ` fs${st.fontSize} lh${st.lineHeight} ls${st.letterSpacing} wt${st.fontWeight}${st.fontVariationSettings && st.fontVariationSettings !== 'normal' ? ` fv${st.fontVariationSettings.replace(/["']/g, '').replace(/,\s*/g, ',').replace(/\s+/g, '=')}` : ''} "${label()}"`
       : '';
     out.push(`${e.tagName} ${key} r${Math.round(parseFloat(st.borderRadius) || 0)}${font}`);
-    if (seen.size >= maxBlocks) break;
   }
   return out.join('\n');
 }
@@ -113,7 +120,7 @@ async function scrollPage(page, { step = 600, waitMs = 250, maxSteps = 2000 } = 
   await page.evaluate(() => scrollTo(0, 0));
 }
 
-async function measure(page, { sectionSelector = null, settleMs = 1000, maxBlocks = 45, minWidthRatio = 0.5 } = {}) {
+async function measure(page, { sectionSelector = null, settleMs = 1000, maxBlocks = 45, minWidthRatio = 0.5, ignore = null } = {}) {
   await scrollPage(page);
   const { paths, header } = await page.evaluate(findSections, { sectionSelector, minWidthRatio });
   // Held before any further scrolling, while the paths still point at the sections found.
@@ -135,7 +142,7 @@ async function measure(page, { sectionSelector = null, settleMs = 1000, maxBlock
       continue;
     }
     await page.waitForTimeout(settleMs);
-    out.push(await el.evaluate(measureSection, { maxBlocks }));
+    out.push(await el.evaluate(measureSection, { maxBlocks, ignore }));
     await el.dispose();
   }
   await held.dispose();

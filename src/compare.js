@@ -42,6 +42,7 @@ function parseDump(text) {
       fs: num(pick(/ fs([\d.]+)px/)),
       lh: num(pick(/ lh(-?[\d.]+)px/)),
       ls: num(pick(/ ls(-?[\d.]+)px/)),
+      ...(/ wt\d/.test(rest) ? { wt: num(pick(/ wt(\d+)/)), fv: pick(/ fv(\S+)/) || 'none' } : {}),
       text: pick(/ "(.*)"$/),
     });
   }
@@ -118,6 +119,8 @@ function fmt(b) {
   if (b.fs != null) s += ` fs${b.fs}`;
   if (b.lh != null) s += ` lh${b.lh}`;
   if (b.ls != null) s += ` ls${b.ls}`;
+  if (b.wt != null) s += ` wt${b.wt}`;
+  if (b.fv && b.fv !== 'none') s += ` fv${b.fv}`;
   return s;
 }
 
@@ -125,10 +128,19 @@ function label(b, i) {
   return b.text ? `${b.tag} "${b.text}"` : `${b.tag}#${i + 1}`;
 }
 
+// Past half its short side a corner cannot get rounder: 999px and Tailwind's 33554400px draw the same pill.
+const drawnRadius = (b) => (b.r == null || b.w == null || b.h == null ? b.r : Math.min(b.r, Math.min(b.w, b.h) / 2));
+
 function blockDiffs(p, q, tol) {
+  p = { ...p, r: drawnRadius(p) };
+  q = { ...q, r: drawnRadius(q) };
+
   const checks = [['x', tol.pos], ['y', tol.pos], ['w', tol.size], ['h', tol.size], ['r', tol.radius],
     ['fs', tol.font], ['lh', tol.lineHeight], ['ls', tol.letterSpacing]];
-  return checks.filter(([f, t]) => p[f] != null && q[f] != null && Math.abs(p[f] - q[f]) > t).map(([f]) => f);
+  const off = checks.filter(([f, t]) => p[f] != null && q[f] != null && Math.abs(p[f] - q[f]) > t).map(([f]) => f);
+  // Weight and a variable font's axes (optical size, width) change how wide the same size draws.
+  for (const f of ['wt', 'fv']) if (p[f] != null && q[f] != null && p[f] !== q[f]) off.push(f);
+  return off;
 }
 
 function diffDumps(origText, rebuildText, tolerance = {}) {

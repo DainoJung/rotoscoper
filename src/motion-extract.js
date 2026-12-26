@@ -30,6 +30,8 @@ function grabBalanced(text, start) {
       if (ch === quote) quote = null;
       continue;
     }
+    // An escape outside a string too: Tailwind's class names hold quotes, as in .before\:content-\[\'\'\].
+    if (ch === '\\') { i++; continue; }
     if (ch === '"' || ch === "'" || ch === '`') { quote = ch; continue; }
     if (ch === open) depth++;
     else if (ch === close && --depth === 0) return text.slice(start, i + 1);
@@ -142,7 +144,7 @@ function cssRules(css) {
       if (open < 0) break;
       const prelude = s.slice(i, open).split(';').pop().trim();
       const block = grabBalanced(s, open);
-      if (!block) break;
+      if (!block) { rules.cutShort = true; break; }
       const inner = block.slice(1, -1);
       if (/^@(media|supports|layer|container|document)/.test(prelude)) walk(inner, prelude);
       else rules.push({ prelude: prelude.replace(/^[}\s]+/, ''), body: inner.trim(), context });
@@ -153,9 +155,10 @@ function cssRules(css) {
   return rules;
 }
 
+// Takes one stylesheet or a list. Each is read on its own, so one that cannot be read to its end loses nothing of the others.
 function extractCss(css) {
   const out = { keyframes: [], transitions: [], animations: [], hovers: [], properties: [], timelines: [] };
-  for (const r of cssRules(css)) {
+  for (const r of [].concat(css).flatMap((sheet) => cssRules(sheet))) {
     const where = r.context ? `${r.prelude} (${r.context})` : r.prelude;
     if (/^@(-webkit-)?keyframes/.test(r.prelude)) { out.keyframes.push({ name: r.prelude.replace(/^@(-webkit-)?keyframes\s*/, ''), body: clip(r.body, 400) }); continue; }
     if (/^@property/.test(r.prelude)) { out.properties.push({ name: r.prelude.replace('@property', '').trim(), body: clip(r.body, 160) }); continue; }
@@ -219,7 +222,8 @@ function table(head, rows) {
 
 function report({ url, built, files, framerAppear, framerBundle, css, gsap, ix2, generic }) {
   const md = [`# Motion audit: ${url}`, '', `Built with: **${built.join(', ')}**`, '',
-    `Read ${files.html} HTML, ${files.css} stylesheets, ${files.js} scripts (${files.skipped} skipped: libraries, analytics, over the limit).`, ''];
+    `Read ${files.html} HTML, ${files.css} stylesheets, ${files.js} scripts (${files.skipped} skipped: libraries, analytics, over the limit).`, '',
+    ...(files.unread ? [`${files.unread} of the stylesheets could not be read to the end: what comes after the break is missing below, so check them by hand.`, ''] : [])];
   if (framerAppear.length) md.push('## Framer appear effects', '', table(['layer id', 'breakpoint', 'from → to', 'transition'], framerAppear.map((r) => [r.id, r.breakpoint, r.change, r.transition])));
   if (framerBundle && (framerBundle.transitions.size || framerBundle.hover.length || framerBundle.effects.length)) {
     md.push('## Framer bundle', '', '### Transitions (count)', '', table(['transition', 'uses'], [...framerBundle.transitions].sort((a, b) => b[1] - a[1]).map(([t, n]) => [clip(t, 160), n])));
@@ -272,14 +276,14 @@ async function extract(url, { maxScripts = 80, maxBytes = 6e6 } = {}) {
     }
   }
   skipped += Math.max(0, queue.length - maxScripts);
-  const allJs = js.join('\n;\n'), allCss = css.join('\n');
+  const allJs = js.join('\n;\n'), unread = css.filter((sheet) => cssRules(sheet).cutShort).length;
   const built = detect(html, [...urls, ...libs]);
   return report({
     url, built,
-    files: { html: 1, css: css.length, js: js.length, skipped },
+    files: { html: 1, css: css.length, js: js.length, skipped, unread },
     framerAppear: extractFramerAppear(html),
     framerBundle: built.includes('Framer') ? extractFramerBundle(allJs) : null,
-    css: extractCss(allCss),
+    css: extractCss(css),
     gsap: extractGsap(allJs),
     ix2: extractWebflowIx2(allJs),
     generic: extractGenericJs(allJs),

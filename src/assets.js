@@ -72,7 +72,9 @@ function fontFaces() {
 }
 
 function videoList() {
-  return [...document.querySelectorAll('video')].map((v) => {
+  // Players such as <mux-video> keep their <video> in a shadow root.
+  const all = (root) => [...root.querySelectorAll('*')].flatMap((e) => [...(e.localName === 'video' ? [e] : []), ...(e.shadowRoot ? all(e.shadowRoot) : [])]);
+  return all(document).map((v) => {
     const r = v.getBoundingClientRect();
     const st = getComputedStyle(v);
     return {
@@ -82,7 +84,7 @@ function videoList() {
       fit: st.objectFit, position: st.objectPosition,
       autoplay: v.autoplay, loop: v.loop, muted: v.muted, playsInline: v.playsInline,
     };
-  }).filter((v) => v.url && !v.url.startsWith('blob:'));
+  }).filter((v) => v.url);
 }
 
 async function download(url, dir, referer) {
@@ -117,19 +119,25 @@ async function pool(items, size, fn) {
   return out;
 }
 
-async function collectAssets(openPage, browser, url, { viewport = 'desktop', sectionSelector = 'body', dir = 'public/assets', storageState = null } = {}) {
-  const requested = { font: new Set(), media: new Set() };
+async function collectAssets(openPage, browser, url, { viewport = 'desktop', sectionSelector = 'body', dir = 'public/assets', storageState = null, hide = null } = {}) {
+  const requested = { font: new Set(), media: new Set(), playlist: new Set() };
   const page = await openPage(browser, url, {
-    viewport, waitMs: 1500, storageState,
-    beforeGoto: (p) => p.on('request', (r) => { if (requested[r.resourceType()]) requested[r.resourceType()].add(r.url()); }),
+    viewport, waitMs: 1500, storageState, hide,
+    beforeGoto: (p) => p.on('request', (r) => { if (/\.(m3u8|mpd)(\?|$)/i.test(r.url())) requested.playlist.add(r.url()); else if (requested[r.resourceType()]) requested[r.resourceType()].add(r.url()); }),
   });
   await scrollPage(page);
   const inventory = await page.evaluate(imageInventory, { sectionSelector });
   const faces = await page.evaluate(fontFaces);
-  const videos = await page.evaluate(videoList);
+  const found = await page.evaluate(videoList);
+  const videos = found.filter((v) => !v.url.startsWith('blob:'));
   await page.context().close();
 
   const failed = [];
+  // A stream fed by a script has no file to download; its playlist does, when the page asked for one.
+  const streamed = found.filter((v) => v.url.startsWith('blob:'));
+  const playlists = [...requested.playlist];
+  for (const v of streamed) failed.push(`a streamed video, ${v.rendered.join('x')}${v.poster ? `, poster ${v.poster}` : ''}: no file to download${playlists.length ? ', see the playlists' : ''}`);
+  for (const u of streamed.length ? playlists : []) failed.push(`${u}: a stream's playlist (ffmpeg -i <url> -c copy out.mp4 saves it)`);
   const fetchOne = async (u, kind) => {
     try { return await download(u, path.join(dir, kind), url); } catch (e) { failed.push(`${u}: ${e.message}`); return null; }
   };

@@ -55,7 +55,7 @@ test('assets are downloaded at the largest size offered, with fonts, and mapped 
   }
 });
 
-test('a page is measured, diffed against a rebuild, hovered, scrolled, traced, recorded and benched in a real browser', { timeout: 240000 }, () => {
+test('real browser: a page is measured, diffed against a rebuild, hovered and scrolled', { timeout: 240000 }, () => {
   const dump = roto('measure', page, '--wait', '0', '--settle', '700');
   assert.match(dump, /^viewport 1440x900/);
   assert.match(dump, /## hero — y0 h600\nH1 120,200,\d+x60 r0 fs56px lh60px/);
@@ -70,14 +70,17 @@ test('a page is measured, diffed against a rebuild, hovered, scrolled, traced, r
 
   const scroll = roto('scroll', page, '--selector', '.card', '--points', '0,600', '--settle', '200', '--wait', '0');
   assert.match(scroll, /^0: #0 100,680,540 #1 800,680,540\n600: #0 100,80,540 #1 800,80,540$/m);
+});
 
+test('real browser: a page is traced, and two traces are compared from where the motion starts', { timeout: 240000 }, () => {
   roto('trace', page, '--label', 'head=#hero h1', '--duration', '1500', '--out', path.join(tmp, 'a.json'));
   roto('trace', `${page}?late`, '--label', 'head=#hero h1', '--duration', '1800', '--out', path.join(tmp, 'b.json'));
   const timing = roto('trace-diff', path.join(tmp, 'a.json'), path.join(tmp, 'b.json'), '--anchor', 'head', '--offsets', '0,200,400');
   assert.match(timing, /shift [34]\d\d ms/);
   assert.match(timing, /No differences above tolerance/);
+});
 
-
+test('real browser: a section is captured, and frames of two pages are put side by side', { timeout: 240000 }, () => {
   const shot = path.join(tmp, 'features.png');
   roto('capture', page, '--section', '#features', '--out', shot, '--wait', '0');
   assert.deepStrictEqual([fs.readFileSync(shot).readUInt32BE(16), fs.readFileSync(shot).readUInt32BE(20)], [1440, 600]);
@@ -85,12 +88,16 @@ test('a page is measured, diffed against a rebuild, hovered, scrolled, traced, r
   roto('frames', page, `${page}?late`, '--clip', '100,150,600,200', '--count', '3', '--every', '50', '--out', path.join(tmp, 'frames'), '--wait', '0');
   assert.deepStrictEqual(fs.readdirSync(path.join(tmp, 'frames')).sort(),
     ['index.html', 'original-000.png', 'original-001.png', 'original-002.png', 'rebuild-000.png', 'rebuild-001.png', 'rebuild-002.png']);
+});
 
+test('real browser: two pages are recorded side by side', { timeout: 240000 }, () => {
   const video = path.join(tmp, 'showcase.mp4');
   roto('showcase', page, `${page}?late`, '--steps', 'wait 800; scroll 600; hover 300,300; wait 300', '--speed', '1200', '--grid', '1x2', '--width', '960', '--out', video);
   const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', video], { encoding: 'utf8' });
   assert.match(probe.stdout, /^960,1308$/m);
+});
 
+test('real browser: rebuilds are benched against their original', { timeout: 240000 }, () => {
   const config = path.join(tmp, 'bench.json');
   fs.writeFileSync(config, JSON.stringify({ sites: [{
     name: 'Fixture', original: page, rebuilds: { late: `${page}?late`, flat: `${page}?still&nohover` },

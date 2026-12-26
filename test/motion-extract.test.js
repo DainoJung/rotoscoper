@@ -67,3 +67,16 @@ test('springs, element.animate calls and motion hints are picked from any script
   assert.strictEqual(out.waapi.length, 1);
   assert.strictEqual(out.hints.requestAnimationFrame, 1);
 });
+
+test('an escaped quote in a class name does not end the reading of a stylesheet', () => {
+  const css = ".before\\:content-\\[\\'\\'\\]{--c:''}@layer utilities{.x\\:\\[\\'\\]{color:red}.y{transition:opacity .2s}}@keyframes spin{to{rotate:1turn}}";
+  const out = m.extractCss(css);
+  assert.deepStrictEqual(out.keyframes.map((k) => k.name), ['spin']);
+  assert.strictEqual(out.transitions.length, 1);
+});
+
+test('a stylesheet that cannot be read to its end takes nothing from the next one', () => {
+  const out = m.extractCss(['.a{color:red', '@keyframes fade{to{opacity:0}}']);
+  assert.deepStrictEqual(out.keyframes.map((k) => k.name), ['fade']);
+  assert.ok(m.cssRules('.a{color:red').cutShort && !m.cssRules('.a{color:red}').cutShort);
+});
