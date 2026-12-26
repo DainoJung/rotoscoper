@@ -1,11 +1,13 @@
 const fs = require('fs');
 const path = require('path');
 const { parseArgs } = require('node:util');
-const { withPages, openPage, launch } = require('./browser.js');
+const { withPages, openPage, launch, parseViewport } = require('./browser.js');
 const { measure, scrollPage } = require('./section-geometry.js');
 const { compareDumps, compareStats, parseDump } = require('./compare.js');
 const { extract } = require('./motion-extract.js');
 const { scrollSequence } = require('./scroll-sequence.js');
+const { scrollScenes, scenesTable } = require('./scroll-scenes.js');
+const { checkViewport, report: checkReport, summaryLine } = require('./check.js');
 const { hoverProbe, hoverEffects, underPoint } = require('./hover-probe.js');
 const { visibleElements } = require('./element-match.js');
 const { traceMotion, compareTraces } = require('./motion-trace.js');
@@ -35,6 +37,17 @@ function numbers(value, name) {
   const list = String(value).split(',').map((s) => s.trim()).filter(Boolean).map(Number);
   if (!list.length || list.some((n) => !Number.isFinite(n))) throw new Error(`--${name} takes comma-separated numbers, not "${value}"`);
   return list;
+}
+
+// "0,450,900", or an even run of stops written "0..3000/150".
+function scrollPoints(value) {
+  return String(value).split(',').flatMap((part) => {
+    const m = part.trim().match(/^(\d+)\.\.(\d+)(?:\/(\d+))?$/);
+    if (!m) return numbers(part, 'points');
+    const [from, to, step] = [+m[1], +m[2], +(m[3] || 100)];
+    if (!step || to < from) throw new Error(`--points takes a run such as 0..3000/150, not "${part}"`);
+    return Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
+  });
 }
 
 function labels(list) {
@@ -167,20 +180,67 @@ const COMMANDS = {
       };
     },
   },
+  check: {
+    usage: 'check <original> <rebuild> [--viewport desktop,tablet,phone] --out spec/check',
+    summary: 'What boxes do not show, in one go: line breaks and real fonts, every hover, the pages side by side, errors',
+    options: {
+      ...BROWSER,
+      viewport: { type: 'string', default: 'desktop,tablet,phone', help: 'desktop, tablet, phone or WIDTHxHEIGHT, comma-separated' },
+      out: { type: 'string', short: 'o', default: 'spec/check', help: 'folder for the report (check.md) and the pictures' },
+      settle: { type: 'string', default: '700', help: 'ms to wait at each stop' },
+      ignore: { type: 'string', help: 'CSS selector for what moves on its own, left out of the text and hover checks on both sides' },
+      'no-hover': { type: 'boolean', default: false, help: 'leave the hovers out' },
+      fresh: { type: 'boolean', default: false, help: 'look at the original again instead of reusing the look from the last 12 hours' },
+    },
+    async run({ positionals, values }) {
+      need(positionals, 2, this.usage);
+      const [original, rebuild] = positionals;
+      const viewports = String(values.viewport).split(',').map((v) => v.trim()).filter(Boolean);
+      viewports.forEach(parseViewport);
+      fs.mkdirSync(values.out, { recursive: true });
+      const { viewport: _, ...open } = browserOptions(values);
+      const key = (o) => ({ check: 1, url: original, ...o });
+      const cache = {
+        get: (o) => { const hit = values.fresh ? null : measureCache.get(key(o)); return hit && hit.dump; },
+        put: (o, seen) => measureCache.put(key(o), seen),
+      };
+      const browser = await launch();
+      let results;
+      try {
+        results = await Promise.all(viewports.map((viewport) => checkViewport(browser, original, rebuild, { viewport, open, settleMs: +values.settle, ignore: values.ignore || null, hover: !values['no-hover'], out: values.out, cache })));
+      } finally {
+        await browser.close();
+      }
+      fs.writeFileSync(path.join(values.out, 'check.md'), `# ${rebuild} against ${original}\n\n${results.map((r) => checkReport(r)).join('\n')}`);
+      console.log(`${results.map(summaryLine).join('\n')}\nDetails: ${path.join(values.out, 'check.md')}${results.some((r) => r.original.cached) ? ' (the original as seen earlier; --fresh to look again)' : ''}`);
+      return {
+        text_rows: results.reduce((n, r) => n + r.text.rows.length, 0), hover_rows: results.reduce((n, r) => n + (r.hover ? r.hover.rows.length : 0), 0),
+        looks_off: results.reduce((n, r) => n + r.looks.filter((l) => l.share > 0.05).length, 0), viewports: results.length, local: { original, rebuild },
+      };
+    },
+  },
   scroll: {
-    usage: 'scroll <url>... --selector <css> --points 0,450,900',
-    summary: 'Position and width of chosen elements at each scrollY, for scroll-driven scenes',
+    usage: 'scroll <original> [rebuild] [--selector <css> --points 0,450,900]',
+    summary: 'What the page moves, fades, pins and plays with the scroll, and where the rebuild differs; or chosen elements at chosen points',
     options: {
       ...BROWSER, ...OUT,
       selector: { type: 'string', help: 'CSS selector for the elements to follow' },
-      points: { type: 'string', help: 'comma-separated scrollY values' },
-      settle: { type: 'string', default: '1300', help: 'ms to wait at each point' },
-      limit: { type: 'string', default: '8', help: 'most elements per point' },
+      points: { type: 'string', help: 'scrollY values, such as 0,450,900 or a run: 0..3000/150' },
+      from: { type: 'string', help: 'without --selector: scrollY to start looking at (default 0)' },
+      to: { type: 'string', help: 'without --selector: scrollY to stop at (default the end)' },
+      step: { type: 'string', help: 'without --selector: px between looks (default a quarter of the screen)' },
+      settle: { type: 'string', help: 'ms to wait at each point (default 1300, or 350 without --selector)' },
+      limit: { type: 'string', help: 'most elements per point (default 8), or most rows without --selector (default 60)' },
     },
     async run({ positionals, values }) {
       need(positionals, 1, this.usage);
-      if (!values.selector || !values.points) throw new Error(`usage: roto ${this.usage}`);
-      const opts = { selector: values.selector, points: numbers(values.points, 'points'), settleMs: +values.settle, limit: +values.limit };
+      if (!values.selector !== !values.points) throw new Error('--selector and --points go together; without both, roto finds what the scroll drives');
+      if (!values.selector) {
+        const o = { from: +(values.from || 0), to: values.to ? +values.to : null, step: values.step ? +values.step : null, settleMs: +(values.settle || 350) };
+        const found = await Promise.all(positionals.slice(0, 2).map(async (url) => (await withPages([url], browserOptions(values), (page) => scrollScenes(page, o)))[0]));
+        return void emit(scenesTable(found[0], found[1] || null, { limit: +(values.limit || 60) }), values.out);
+      }
+      const opts = { selector: values.selector, points: scrollPoints(values.points), settleMs: +(values.settle || 1300), limit: +(values.limit || 8), detail: true, minSize: 4 };
       emit(sideBySide(positionals, await withPages(positionals, browserOptions(values), (page) => scrollSequence(page, opts))), values.out);
     },
   },

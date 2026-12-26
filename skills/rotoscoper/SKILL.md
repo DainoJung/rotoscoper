@@ -22,7 +22,8 @@ The CLI sends anonymous usage data (the command, the sites' domains, numbers suc
 | `roto extract <url>` | Motion values from the published HTML, CSS and JS: Framer appear effects and hover variants, CSS keyframes and transitions, GSAP tweens and ScrollTriggers, Webflow interactions, JS springs |
 | `roto measure <url>` | Each section and the blocks in it: x, y, size, radius, font size, line height, letter spacing, weight and variable-font axes |
 | `roto compare <original> <rebuild>` | A table of every layout difference; each side is a URL or a saved `measure` dump. `--viewport desktop,tablet,phone` does all three at once; the original's measurement is reused for 12 hours (`--fresh` measures it again); `--ignore <css>` leaves out what moves on its own, such as a rotating deck |
-| `roto scroll <url>... --selector <css> --points 0,450,900` | Element positions at each scrollY, for sticky stages, parallax and flying cards |
+| `roto check <original> <rebuild> --out spec/check` | What boxes do not show, in one go at all three viewports (about a minute): line breaks, the font that really rendered, size, weight, spacing and colour of every text; every link and button hovered; both pages side by side at each stop, worst first, differences in red; errors, failed requests and sideways scroll. The original is looked at once and reused |
+| `roto scroll <original> [rebuild]` | What the page moves, fades, pins and plays (video time) with the scroll, found by itself: over which scrollY and from what to what, and where the rebuild is furthest off. `--from`, `--to` and `--step` look closer at one stretch; `--selector <css> --points 0..3000/150` follows chosen elements |
 | `roto hover <url>... --at x,y --scroll <y>` | Computed styles that change when the card under that point is hovered |
 | `roto trace <url> --label name=<css> --out a.json` | Every frame of the chosen elements from the moment the page commits |
 | `roto trace-diff a.json b.json --anchor <name>` | Timing differences, with both recordings aligned on their own motion start |
@@ -54,7 +55,7 @@ Do not stop to judge whether they own the original: the gallery reviews every sh
 1. **Collect.** Do it for every page, and for desktop, tablet and phone.
    - Motion: `roto extract <url> > spec/<page>-motion.md`. If the user can open the original in its editor (Framer, Webflow), an editor audit gives more: [references/editor-audit.md](references/editor-audit.md).
    - Layout: `roto measure <url> --viewport <vp> > spec/<page>-<vp>.txt`.
-   - Scroll scenes and hover states: `roto scroll`, `roto hover`.
+   - Scroll scenes: `roto scroll <url> > spec/<page>-scroll.md` lists what the scroll drives, with its range and values. Look closer at each scene with `--from`, `--to` and a small `--step`. Hover states: `roto hover`.
    - Assets: `roto assets <url> --out spec/assets.json` for every page.
    - Screenshots: `roto capture --full` for each page and viewport.
    - What extract cannot give (order and timing set by a script, such as a `setTimeout` that removes a class): read that function in the site's code.
@@ -68,12 +69,14 @@ Do not stop to judge whether they own the original: the gallery reviews every sh
    - Mark each section's outermost element with `data-roto-kind`: one of `hero`, `features`, `logos`, `stats`, `testimonials`, `pricing`, `faq`, `cta`, `team`, `blog`, `contact`, `process`, `work`, `footer`, `other`. `roto share` takes the marked elements as the sections, and the gallery files each under its kind.
 5. **Compare** under identical conditions:
    - Layout: `roto compare <original-url> <local-url> --viewport desktop,tablet,phone --out spec/cmp-<page>.txt`, one command per round for all three viewports. It prints one line per viewport; read the table in the file only for a viewport that is not clean. The original is measured once and reused, so every round compares against the same reference; run the last check with `--fresh`.
-   - Scroll and hover: the same `roto scroll` or `roto hover` call on both URLs, read side by side.
+   - Text, hovers, looks and errors: `roto check <original-url> <local-url> --out spec/check`. It prints one line per viewport; read `spec/check/check.md` for the rows, and open only the worst pictures. Run it from the first batch on: a wrong font or text style found early saves every later round.
+   - Scroll scenes: `roto scroll <original-url> <local-url>`. A single card's hover in detail: `roto hover` on both.
+   - Do not write a browser script for what these commands give. Write one only for what they cannot reach, such as a state behind a click, and look at both pages in it at once.
    - Timing: `roto trace` on both, then `roto trace-diff`. Never compare timing from page load.
    - Glows, canvas and shaders: `roto frames`.
    - When judging a screenshot, look at it at full resolution: scale a full page down only to find where to look, then crop that region at full resolution. Never read a whole full-page capture at full size; it costs the most context of anything you read.
 6. **Fix** only the rows the diff lists. When one element is far off, look first for a missing row or sibling above it or beside it. Re-measure after every fix; a reported fix is not a fix until the numbers say so. Fix every row you can in one round before comparing again: each round of small steps costs more than one round of many fixes.
-7. **Repeat** 5–6 until the batch is within a few pixels, then take the next batch. Finish with every page × 3 viewports: zero console errors, no horizontal scroll.
+7. **Repeat** 5–6 until the batch is within a few pixels, then take the next batch. Stop when every row left has a reason that is not yours to fix: content that moves or changes on its own, a banner, an A/B test. Another round will not remove those; leave them out with `--ignore` and `--hide`, and say so in the report. Finish with every page × 3 viewports: zero console errors, no horizontal scroll.
 
 When a number will not converge, read [references/pitfalls.md](references/pitfalls.md). Each step in more depth: [references/workflow.md](references/workflow.md). When an AI builder (Lovable, Bolt, v0) does the building instead of you: [references/builder-prompts.md](references/builder-prompts.md).
 
