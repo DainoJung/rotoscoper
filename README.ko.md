@@ -182,7 +182,7 @@ $ roto compare https://original.example http://localhost:5173
 8. 보고     아직 다른 점과 든 비용(roto report). 그다음 갤러리에 공유. 하지 말라고 했으면 생략
 ```
 
-방법은 [`skills/rotoscoper`](skills/rotoscoper/SKILL.md)에 있습니다. 참고 문서에는 [각 단계의 자세한 설명](skills/rotoscoper/references/workflow.md), [실제 리빌드에서 겪은 함정 16가지](skills/rotoscoper/references/pitfalls.md), [에셋 연결하기](skills/rotoscoper/references/assets.md), [에디터에서 감사하기](skills/rotoscoper/references/editor-audit.md), Lovable 같은 [AI 빌더용 프롬프트](skills/rotoscoper/references/builder-prompts.md)가 있습니다. (참고 문서는 영어입니다.)
+방법은 [`skills/rotoscoper`](skills/rotoscoper/SKILL.md)에 있습니다. 참고 문서에는 [각 단계의 자세한 설명](skills/rotoscoper/references/workflow.md), [실제 리빌드에서 겪은 함정 17가지](skills/rotoscoper/references/pitfalls.md), [에셋 연결하기](skills/rotoscoper/references/assets.md), [에디터에서 감사하기](skills/rotoscoper/references/editor-audit.md), Lovable 같은 [AI 빌더용 프롬프트](skills/rotoscoper/references/builder-prompts.md)가 있습니다. (참고 문서는 영어입니다.)
 
 ## FAQ
 

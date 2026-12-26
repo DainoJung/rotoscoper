@@ -182,7 +182,7 @@ $ roto compare https://original.example http://localhost:5173
 8. 报告   仍有差异的地方和花费（roto report）；然后分享到画廊，除非你说了不分享
 ```
 
-方法写在 [`skills/rotoscoper`](skills/rotoscoper/SKILL.md) 里。参考文档包括[每一步的详细说明](skills/rotoscoper/references/workflow.md)、[真实重建中遇到的 16 个坑](skills/rotoscoper/references/pitfalls.md)、[接入素材](skills/rotoscoper/references/assets.md)、[在编辑器中审查](skills/rotoscoper/references/editor-audit.md)，以及给 Lovable 这类 [AI 构建工具用的提示词](skills/rotoscoper/references/builder-prompts.md)。（参考文档为英文。）
+方法写在 [`skills/rotoscoper`](skills/rotoscoper/SKILL.md) 里。参考文档包括[每一步的详细说明](skills/rotoscoper/references/workflow.md)、[真实重建中遇到的 17 个坑](skills/rotoscoper/references/pitfalls.md)、[接入素材](skills/rotoscoper/references/assets.md)、[在编辑器中审查](skills/rotoscoper/references/editor-audit.md)，以及给 Lovable 这类 [AI 构建工具用的提示词](skills/rotoscoper/references/builder-prompts.md)。（参考文档为英文。）
 
 ## 常见问题
 
