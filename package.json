@@ -31,7 +31,7 @@
     "src"
   ],
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "playwright": "1.65.2"
