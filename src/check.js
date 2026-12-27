@@ -69,12 +69,19 @@ function textNow({ ignore = null } = {}) {
     const r = b.getBoundingClientRect();
     if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
     let o = 1;
+    // Below an absolutely placed element, only its containing block and what holds that can clip it:
+    // a 0x0 box with overflow clip around it (Framer wraps whole sections so) hides nothing.
+    let escapeTo = null;
     for (let p = nodes[0].parentElement; p && p !== document.documentElement; p = p.parentElement) {
       const s = getComputedStyle(p);
       if (s.visibility === 'hidden') o = 0;
       o *= +s.opacity;
+      if (p === escapeTo) escapeTo = null;
+      if (escapeTo) continue;
       const q = p.getBoundingClientRect();
       if (s.overflow !== 'visible' && (q.width <= 2 || q.height <= 2)) o = 0; // text for screen readers only
+      if (s.position === 'fixed') escapeTo = document.documentElement;
+      else if (s.position === 'absolute') escapeTo = p.offsetParent || document.documentElement;
     }
     const parts = [], range = document.createRange();
     for (const n of nodes) {

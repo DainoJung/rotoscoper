@@ -27,7 +27,7 @@ test('check finds what boxes do not show: line breaks, fonts, hovers, a layer in
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roto-check-'));
   const a = write(dir, 'a.html', page({}));
   const same = write(dir, 'same.html', page({ color: 'rgb(0, 0, 0)' }));
-  const off = write(dir, 'off.html', page({ width: 200, font: 'Courier New', words: 'Slow', hover: 'rgb(0, 0, 255)', extra: '<img src="gone.png"><div style="width:1600px;height:9px"></div><script>console.error("oops")</script>' }));
+  const off = write(dir, 'off.html', page({ width: 200, font: 'Courier New', words: 'Slow', hover: 'rgb(0, 0, 255)', extra: '<img src="gone.png"><div style="width:1600px;height:9px"></div><div style="width:0;height:0;overflow:clip"><h3 style="position:absolute;top:620px;left:40px;margin:0">Placed outside its clip</h3></div><script>console.error("oops")</script>' }));
   const covered = write(dir, 'covered.html', page({ extra: '<div id="menu" style="position:fixed;inset:0;opacity:0"></div>' }));
   const at = (name) => ['--out', path.join(dir, name), '--viewport', 'desktop', '--wait', '100', '--settle', '100'];
 
@@ -41,6 +41,7 @@ test('check finds what boxes do not show: line breaks, fonts, hovers, a layer in
   assert.match(md, /Only on the original: "Fast"[^\n]*\n\nOnly on the rebuild: "Slow"/);
   assert.match(md, /\| Buy now \| background rgb\(238, 238, 238\) → rgb\(255, 0, 0\) \| background rgb\(238, 238, 238\) → rgb\(0, 0, 255\) \|/);
   assert.doesNotMatch(md, /screen readers/);
+  assert.match(md, /Only on the rebuild: [^\n]*"Placed outside its clip"/);
   assert.ok(fs.readdirSync(path.join(dir, '2')).includes('desktop-00.jpg'));
 
   roto(dir, 'check', a, covered, ...at('3'));
