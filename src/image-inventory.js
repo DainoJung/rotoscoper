@@ -88,7 +88,7 @@ async function imageInventory(opts = {}) {
       if (src) add(src, { ...base(), kind: 'img', fit: st.objectFit, position: st.objectPosition, role: role(r, st, src, e.alt), natural: null });
       const pic = e.parentElement && e.parentElement.tagName === 'PICTURE' ? e.parentElement : null;
       if (pic) for (const s of pic.querySelectorAll('source')) {
-        const first = (candidates(s.getAttribute('srcset'))[0] || [])[0];
+        const first = largest(s.getAttribute('srcset'));
         if (first) add(first, { ...base(), kind: 'picture-source', media: s.getAttribute('media'), fit: st.objectFit, position: st.objectPosition, role: role(r, st, first, e.alt), natural: null });
       }
       continue;

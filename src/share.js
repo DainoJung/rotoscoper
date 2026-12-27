@@ -166,7 +166,8 @@ function hideOutside(path) {
   for (const el of document.querySelectorAll('body *')) {
     const position = getComputedStyle(el).position;
     if (position !== 'fixed' && position !== 'sticky') continue;
-    if (own.contains(el) || el.contains(own) || el.getBoundingClientRect().height > innerHeight * 0.6) continue;
+    // A tall box is a backdrop, unless it is cut down to a bar (a header that opens into a menu).
+    if (own.contains(el) || el.contains(own) || (el.getBoundingClientRect().height > innerHeight * 0.6 && getComputedStyle(el).clipPath === 'none')) continue;
     el.setAttribute('data-roto-hidden', el.style.getPropertyValue('visibility'));
     el.style.setProperty('visibility', 'hidden', 'important');
   }
