@@ -97,3 +97,24 @@ test('scroll goes on when a link it follows is taken out of the page', async () 
     close();
   }
 });
+
+test('a section is shot whole on a page that loses height as it scrolls, without a header that fades slowly', async () => {
+  const { shootSections } = require('../src/share.js');
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'roto-shot-'));
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    await page.setContent('<!doctype html><style>body{margin:0}i{display:block;height:90px}section{height:600px;background:#fff}#b{background:#00f}#h{position:fixed;top:0;left:0;right:0;height:30px;background:red;transition:all 1s}#h *{transition:all 1s}</style><i id="top"></i><section></section><section id="b"></section><section></section><div id="h"><b>Menu</b></div><script>addEventListener("scroll",()=>{document.getElementById("top").style.height=scrollY>200?"0":"90px"})</script>');
+    await shootSections(page, [{ y: 690, h: 600, path: [2] }], { width: 400, height: 300 }, out, 50);
+    const src = `data:image/jpeg;base64,${fs.readFileSync(path.join(out, 'section-0.jpg')).toString('base64')}`;
+    const blue = await page.evaluate(async (s) => {
+      const im = await createImageBitmap(await (await fetch(s)).blob()), c = new OffscreenCanvas(im.width, im.height).getContext('2d');
+      c.drawImage(im, 0, 0);
+      return [2, im.height - 3].map((y) => [...c.getImageData(200, y, 1, 1).data.slice(0, 3)]).every(([r, , b]) => r < 40 && b > 200);
+    }, src);
+    assert.ok(blue, 'the section fills its picture from the first row to the last');
+    assert.strictEqual(await page.evaluate(() => scrollY), 600);
+  } finally {
+    await browser.close();
+  }
+});
