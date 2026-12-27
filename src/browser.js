@@ -65,8 +65,17 @@ async function doSteps(page, steps) {
     if (verb === 'wait') await page.waitForTimeout(+rest || 500);
     else if (verb === 'press') await page.keyboard.press(rest);
     else if (verb === 'click' || verb === 'hover') {
-      const seen = page.locator(rest).filter({ visible: true }).first();
-      try { await seen[verb]({ timeout: 5000 }); } catch (e) { throw new Error(`--do: could not ${verb} "${rest}" on ${page.url()}: ${/Timeout/.test(e.message) ? 'nothing seen by that name, or something lies over it' : e.message.split('\n')[0]}`); }
+      // text=Issue means the element that says just that, before one that only holds it ("Issues").
+      const word = (rest.match(/^text=([^"'/].*)$/) || [])[1];
+      const exact = word ? page.locator(`text=${JSON.stringify(word)}`).filter({ visible: true }).first() : null;
+      const seen = exact && (await exact.count()) ? exact : page.locator(rest).filter({ visible: true }).first();
+      try { await seen[verb]({ timeout: 10000 }); } catch (e) {
+        const there = /Timeout/.test(e.message) && (await seen.count()) > 0;
+        const at = there && verb === 'hover' ? await seen.boundingBox() : null;
+        // It never holds still (a marquee): the pointer goes to where it is now.
+        if (at) await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2, { steps: 2 });
+        else throw new Error(`--do: could not ${verb} "${rest}" on ${page.url()}: ${there ? 'it is there, but for 10 s it kept moving or something lay over it' : /Timeout/.test(e.message) ? 'nothing seen by that name' : e.message.split('\n')[0]}`);
+      }
       await page.waitForTimeout(600);
     } else throw new Error(`--do takes click, hover, press and wait, not "${step}"`);
   }

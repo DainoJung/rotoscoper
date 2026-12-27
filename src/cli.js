@@ -95,6 +95,14 @@ async function recordTrace(url, { viewport, labels: named, durationMs, storageSt
     const warm = await openPage(browser, url, { viewport, waitMs: 1000, storageState, hide });
     const page = await warm.context().newPage();
     await warm.close();
+    // The files stay cached, but what the page noted down about the visit goes: many play their intro on a first visit only.
+    if (!storageState) {
+      await page.context().clearCookies();
+      await page.addInitScript(() => {
+        if (window !== top) return;
+        try { if (!sessionStorage.__rotoFirst) { localStorage.clear(); sessionStorage.__rotoFirst = '1'; } } catch (_) { /* no storage here */ }
+      });
+    }
     await page.goto(url, { waitUntil: 'commit', timeout: 60000 });
     return await traceMotion(page, { labels: named, durationMs });
   } finally {
@@ -125,6 +133,7 @@ const COMMANDS = {
       const [dump] = await withPages([positionals[0]], browserOptions(values),
         (page) => measure(page, { sectionSelector: values.sections || null, settleMs: +values.settle }));
       emit(dump, values.out);
+      if (!dumpStats(dump).sections) process.stderr.write('No sections found. The page may still have been in its intro (try --wait 8000), or it is one fixed screen: name its parts with --sections.\n');
       return { ...dumpStats(dump), local: { url: positionals[0] } };
     },
   },

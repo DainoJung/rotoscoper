@@ -95,7 +95,7 @@ test('measure keeps a heading after a wall of images and leaves out what --ignor
     await page.setContent('<img style="width:300px;height:200px" srcset="https://e.test/a.png?auto=format,compress&w=320 320w, https://e.test/a.png?auto=format,compress&w=3840 3840w"><picture><source media="(min-width:1px)" srcset="https://e.test/b.png?x=1,2, https://e.test/b2.png 2x"><img style="width:300px;height:200px" src="https://e.test/c.png"></picture>');
     const { images } = await page.evaluate(imageInventory, { sectionSelector: 'body' });
     const urls = images.map((i) => i.url);
-    assert.ok(urls.includes('https://e.test/a.png?auto=format,compress&w=3840') && urls.includes('https://e.test/b.png?x=1,2'), urls.join(' '));
+    assert.ok(urls.includes('https://e.test/a.png?auto=format,compress&w=3840') && urls.includes('https://e.test/b2.png'), urls.join(' '));
     assert.ok(!urls.some((u) => /\/compress/.test(u)));
   } finally {
     await browser.close();

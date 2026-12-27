@@ -68,7 +68,7 @@ function textNow({ ignore = null } = {}) {
   for (const [b, nodes] of blocks) {
     const r = b.getBoundingClientRect();
     if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
-    let o = 1;
+    let o = 1, pinned = false;
     // Below an absolutely placed element, only its containing block and what holds that can clip it:
     // a 0x0 box with overflow clip around it (Framer wraps whole sections so) hides nothing.
     let escapeTo = null;
@@ -76,6 +76,7 @@ function textNow({ ignore = null } = {}) {
       const s = getComputedStyle(p);
       if (s.visibility === 'hidden') o = 0;
       o *= +s.opacity;
+      if (s.position === 'fixed' || s.position === 'sticky') pinned = true;
       if (p === escapeTo) escapeTo = null;
       if (escapeTo) continue;
       const q = p.getBoundingClientRect();
@@ -108,7 +109,7 @@ function textNow({ ignore = null } = {}) {
     const s = getComputedStyle(nodes.reduce((a, n) => (n.textContent.trim().length > a.textContent.trim().length ? n : a)).parentElement);
     if (!b.hasAttribute('data-roto-text')) b.setAttribute('data-roto-text', String(T.next++));
     out.push({
-      id: +b.getAttribute('data-roto-text'), o, drawn: nodes[0].parentElement.namespaceURI.endsWith('svg'), // text along a path has no lines
+      id: +b.getAttribute('data-roto-text'), o, pinned, smoothing: s.webkitFontSmoothing, drawn: nodes[0].parentElement.namespaceURI.endsWith('svg'), // text along a path has no lines
       lines: lines.map((l) => l.map((p) => p.w).join(' ')), x: Math.round(Math.min(...parts.map((p) => p.left))), y: Math.round(parts[0].top + scrollY), top: Math.round(parts[0].top), // of the words, not of a box that may have padding
      
       size: parseFloat(s.fontSize), weight: s.fontWeight, height: s.lineHeight, spacing: s.letterSpacing === 'normal' ? 0 : parseFloat(s.letterSpacing) * (s.letterSpacing.endsWith('%') ? parseFloat(s.fontSize) / 100 : 1), color: __rotoRgb(nodes[0].parentElement.namespaceURI.endsWith('svg') ? s.fill : s.color),
@@ -117,6 +118,20 @@ function textNow({ ignore = null } = {}) {
     });
   }
   return out;
+}
+
+// Runs in the page: a layer pinned to the screen that covers most of it now, by a name --hide takes.
+function coverNow() {
+  const seen = new Map();
+  for (const [fx, fy] of [[0.5, 0.5], [0.12, 0.3], [0.88, 0.3], [0.12, 0.8], [0.88, 0.8]]) {
+    let top = null;
+    for (let e = document.elementFromPoint(innerWidth * fx, innerHeight * fy); e && e !== document.body && e !== document.documentElement; e = e.parentElement || (e.getRootNode().host ?? null)) if (getComputedStyle(e).position === 'fixed') top = e;
+    if (top) seen.set(top, (seen.get(top) || 0) + 1);
+  }
+  const [e, n] = [...seen].sort((a, b) => b[1] - a[1])[0] || [];
+  if (!e || n < 4) return null;
+  const cls = [...e.classList].find((c) => /^[a-z][\w-]*$/i.test(c));
+  return e.id ? `#${CSS.escape(e.id)}` : cls ? `.${cls}` : e.getAttribute('role') ? `[role=${e.getAttribute('role')}]` : e.localName;
 }
 
 /** Goes down the page once: the text on it, a picture of each stop. */
@@ -128,7 +143,7 @@ async function lookThrough(page, { settleMs, ignore, tops = null, stay = false }
   if (!stay) await to(0);
   await page.evaluate(installColors);
   await page.waitForTimeout(500);
-  const texts = new Map(), shots = [];
+  const texts = new Map(), shots = [], covers = [];
   const total = await read();
   const step = Math.max(Math.round(height * 0.85), Math.ceil(total / 40));
   const stops = stay ? [await page.evaluate(() => scrollY)] : tops || Array.from({ length: Math.max(1, Math.ceil((total - height) / step) + 1) }, (_, i) => Math.min(i * step, Math.max(0, total - height)));
@@ -141,6 +156,8 @@ async function lookThrough(page, { settleMs, ignore, tops = null, stay = false }
       const off = Math.abs(t.top - height / 2);
       if (!had || off < had.off) texts.set(t.id, { ...t, off });
     }
+    const cover = await page.evaluate(coverNow);
+    if (cover) covers.push({ y, by: cover });
     const picture = async () => (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64');
     const data = await picture();
     // Again a moment later: what changed in between moves by itself, and is not a difference between the pages.
@@ -149,7 +166,7 @@ async function lookThrough(page, { settleMs, ignore, tops = null, stay = false }
     shots.push({ y: await page.evaluate(() => Math.round(scrollY)), data, later: await picture(), playing });
   }
   await renderedFonts(page, texts);
-  return { height: total, texts: [...texts.values()], shots };
+  return { height: total, texts: [...texts.values()], shots, covers };
 }
 
 // The font Chromium really used, which the styles do not tell: a name that is not there falls through to the next.
@@ -225,6 +242,12 @@ function textDiff([a, b]) {
   if (a.axes !== b.axes && !(a.own && b.own && (a.axes === 'normal' || b.axes === 'normal'))) say('axes', a.axes, b.axes);
   if (Math.abs(a.x - b.x) > 4) say('left', a.x, b.x);
   return out;
+}
+
+// Thinner or bolder strokes all over the page: said once, not on every text.
+function smoothingDiff(pairs) {
+  const off = pairs.filter(([a, b]) => a.smoothing && b.smoothing && a.smoothing !== b.smoothing);
+  return off.length ? { count: off.length, original: off[0][0].smoothing, rebuild: off[0][1].smoothing } : null;
 }
 
 // Higher or lower than the texts around it are: a page longer above moves them all, one that is out of line stands out.
@@ -417,7 +440,8 @@ async function drawPair([left, right, laterLeft, laterRight, playing]) {
 function mappedStops(stops, pairs, viewHeight, end) {
   const count = new Map();
   for (const [a] of pairs) count.set(words(a), (count.get(words(a)) || 0) + 1);
-  const sure = pairs.filter(([a, b]) => count.get(words(a)) === 1 && Math.abs(a.x - b.x) < 40);
+  // A text pinned to the screen (a sticky header) lies at whatever scroll it was last seen: it says nothing of the page.
+  const sure = pairs.filter(([a, b]) => count.get(words(a)) === 1 && Math.abs(a.x - b.x) < 40 && !a.pinned && !b.pinned);
   return stops.map((y) => {
     const mid = y + viewHeight / 2;
     const near = sure.filter(([a]) => Math.abs(a.y - mid) < viewHeight * 0.6).map(([a, b]) => b.y - a.y).sort((p, q) => p - q);
@@ -533,7 +557,7 @@ async function checkViewport(browser, original, rebuild, { viewport, open, settl
   }
   return {
     viewport, original: a, rebuild: b,
-    text: { rows: pairs.map((p) => [p[0], [...textDiff(p), ...offBy(p, pairs)]]).filter(([, d]) => d.length), same: pairs.length, missing, extra },
+    text: { smoothing: smoothingDiff(pairs), rows: pairs.map((p) => [p[0], [...textDiff(p), ...offBy(p, pairs)]]).filter(([, d]) => d.length), same: pairs.length, missing, extra },
     hover: a.controls && b.controls ? hoverDiff(a.controls, b.controls) : null,
     looks: looks.sort((p, q) => q.share - p.share),
   };
@@ -548,12 +572,14 @@ function warnings(r) {
   if (r.original.status >= 400) out.push(`The original answered ${r.original.status}: this may not be the page you mean. Try again later.`);
   const p = r.original.texts.length, q = r.rebuild.texts.length;
   if (p < 5 && q > 20) out.push(`The original shows almost no text ("${r.original.title}"): it may be a page that holds visitors back. Try again later.`);
+  const c = (r.original.covers || [])[0];
+  if (c && !(r.rebuild.covers || []).length) out.push(`A layer pinned to the screen covers the original from scroll ${c.y}: ${c.by}. If it is a popup or a banner, leave it out with --hide '${c.by}'.`);
   return out;
 }
 
 function summaryLine(r) {
   const parts = [
-    `text ${r.text.rows.length + r.text.missing.length + r.text.extra.length || 'clean'}`,
+    `text ${r.text.rows.length + r.text.missing.length + r.text.extra.length + (r.text.smoothing ? 1 : 0) || 'clean'}`,
     ...(r.hover ? [`hover ${r.hover.rows.length || 'clean'}`] : []),
     `looks ${r.looks.filter((l) => l.share > 0.05).length} of ${r.looks.length} stops differ${r.looks[0] && r.looks[0].share > 0.05 ? ` (worst ${r.looks[0].file}, ${pct(r.looks[0].share)})` : ''}`,
     `errors ${r.rebuild.errors.length || 'none'}`,
@@ -567,6 +593,7 @@ function report(r, { limit = 40 } = {}) {
   const more = (n) => (n > limit ? [`\n${n - limit} more`] : []);
   const { rows, missing, extra, same } = r.text;
   out.push(`### Text (${same - rows.length} of ${same} alike)`, '');
+  if (r.text.smoothing) out.push(`Font smoothing on ${r.text.smoothing.count} texts: \`-webkit-font-smoothing: ${r.text.smoothing.original}\` on the original, \`${r.text.smoothing.rebuild}\` on the rebuild; on a Mac the strokes look thinner or bolder for it.`, '');
   if (rows.length) {
     // One wrong style on ten list items is one thing to fix.
     const groups = new Map();

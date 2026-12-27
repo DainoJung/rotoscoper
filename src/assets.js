@@ -107,6 +107,13 @@ function save(body, name, dir) {
   return { file: full, href: webPath(full), bytes: body.length };
 }
 
+const isJson = (r) => /^(fetch|xhr)$/.test(r.request().resourceType()) && r.ok() && (/json/.test(r.headers()['content-type'] || '') || /\.json(\?|$)/i.test(r.url()));
+
+// A Lottie file is plain JSON: known by what is in it, not by its name.
+function isLottie(text) {
+  try { const j = JSON.parse(text); return Boolean(j && Array.isArray(j.layers) && j.fr && j.op !== undefined); } catch (_) { return false; }
+}
+
 async function pool(items, size, fn) {
   const out = new Array(items.length);
   let next = 0;
@@ -121,11 +128,13 @@ async function pool(items, size, fn) {
 
 async function collectAssets(openPage, browser, url, { viewport = 'desktop', sectionSelector = 'body', dir = 'public/assets', storageState = null, hide = null } = {}) {
   const requested = { font: new Set(), media: new Set(), playlist: new Set(), scene: new Set() };
+  const reading = [];
   const page = await openPage(browser, url, {
     viewport, waitMs: 1500, storageState, hide,
-    beforeGoto: (p) => p.on('request', (r) => { if (/\.(m3u8|mpd)(\?|$)/i.test(r.url())) requested.playlist.add(r.url()); else if (/\.(lottie|riv|glb|gltf|splinecode)(\?|$)/i.test(r.url())) requested.scene.add(r.url()); else if (requested[r.resourceType()]) requested[r.resourceType()].add(r.url()); }),
+    beforeGoto: (p) => p.on('response', (r) => { if (isJson(r)) reading.push(r.text().then((t) => { if (isLottie(t)) requested.scene.add(r.url()); }).catch(() => {})); }).on('request', (r) => { if (/\.(m3u8|mpd)(\?|$)/i.test(r.url())) requested.playlist.add(r.url()); else if (/\.(lottie|riv|glb|gltf|splinecode)(\?|$)/i.test(r.url())) requested.scene.add(r.url()); else if (requested[r.resourceType()]) requested[r.resourceType()].add(r.url()); }),
   });
   await scrollPage(page);
+  await Promise.all(reading);
   const inventory = await page.evaluate(imageInventory, { sectionSelector });
   const faces = await page.evaluate(fontFaces);
   const found = await page.evaluate(videoList);
@@ -173,4 +182,4 @@ function summary(manifest) {
   return lines.join('\n');
 }
 
-module.exports = { collectAssets, fontFaces, videoList, extFor, baseName, fileName, summary };
+module.exports = { collectAssets, fontFaces, videoList, extFor, baseName, fileName, isLottie, summary };

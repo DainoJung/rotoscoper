@@ -1,0 +1,85 @@
+// What collecting ten sites at once got wrong.
+process.env.ROTO_TELEMETRY = '0';
+process.env.ROTO_LOG = '0';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const { spawn } = require('child_process');
+const { launch, openPage } = require('../src/browser.js');
+const { isLottie } = require('../src/assets.js');
+
+const serve = async (pages) => {
+  const server = http.createServer((req, res) => { const p = pages[req.url.split('?')[0]]; res.writeHead(p ? 200 : 404, { 'content-type': /^\s*\{/.test(p) ? 'application/json' : 'text/html; charset=utf-8' }).end(p || ''); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
+};
+const roto = (cwd, ...args) => new Promise((resolve) => {
+  const c = spawn(process.execPath, [path.join(__dirname, '../bin/roto.js'), ...args], { cwd });
+  let out = '';
+  c.stdout.on('data', (d) => (out += d));
+  c.stderr.on('data', (d) => (out += d));
+  c.on('close', (code) => resolve({ code, out }));
+});
+const LOTTIE = '{"v":"5.9","fr":60,"ip":0,"op":90,"w":10,"h":10,"layers":[]}';
+
+test('--do takes the element that says just that word, and points at one that never holds still', async () => {
+  const browser = await launch();
+  const { url, close } = await serve({ '/': `<!doctype html><style>@keyframes m{to{transform:translateX(300px)}}#m{position:absolute;top:200px;width:200px;height:80px;animation:m 9s linear infinite}#m:hover{color:red}</style>
+    <button onclick="document.title='many'">Issues</button><button onclick="document.title='one'">Issue</button><div id="m">Moving</div>` });
+  try {
+    const page = await openPage(browser, `${url}/`, { waitMs: 0, steps: 'click text=Issue; hover #m' });
+    assert.strictEqual(await page.title(), 'one');
+    assert.ok(await page.evaluate(() => document.querySelector('#m').matches(':hover')));
+    await assert.rejects(openPage(browser, `${url}/`, { waitMs: 0, steps: 'click text=Nowhere' }), /nothing seen by that name/);
+  } finally {
+    await browser.close();
+    close();
+  }
+});
+
+test('an intro shown on the first visit only is traced', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roto-first-'));
+  const { url, close } = await serve({ '/': '<h1 id="t" style="position:relative;left:0">Hey</h1><script>if(!localStorage.seen){localStorage.seen=1;t.style.left="77px"}</script>' });
+  try {
+    const { code, out } = await roto(dir, 'trace', `${url}/`, '--label', 't=#t', '--duration', '400', '--out', path.join(dir, 't.json'));
+    assert.strictEqual(code, 0, out);
+    const { rows } = JSON.parse(fs.readFileSync(path.join(dir, 't.json'), 'utf8'));
+    const xs = rows.filter((r) => r.t).map((r) => r.t.x).filter((x) => x !== undefined);
+    assert.ok(Math.max(...xs) >= 77 && Math.max(...xs) < 200, `x ${xs.slice(-3)}`);
+  } finally {
+    close();
+  }
+});
+
+test('check says once that font smoothing differs, and names the popup that covers the original', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roto-cover-'));
+  const body = (css, extra = '') => `<style>body{margin:0;font:20px Arial;height:2600px;${css}}h2{margin:200px 40px}</style><h2>One line</h2><h2>Two lines</h2><h2>Three lines</h2>${extra}`;
+  const { url, close } = await serve({
+    '/a': body('-webkit-font-smoothing:antialiased', '<div id="promo" style="display:none;position:fixed;inset:0;background:#000">Buy</div><script>addEventListener("scroll",()=>{if(scrollY>700)promo.style.display="block"})</script>'),
+    '/b': body(''),
+  });
+  try {
+    const { code, out } = await roto(dir, 'check', `${url}/a`, `${url}/b`, '--viewport', 'desktop', '--wait', '100', '--settle', '100', '--out', path.join(dir, 'out'));
+    assert.strictEqual(code, 0, out);
+    assert.match(out, /covers the original from scroll \d+: #promo\. [^\n]*--hide '#promo'/);
+    assert.match(fs.readFileSync(path.join(dir, 'out/check.md'), 'utf8'), /Font smoothing on \d+ texts: `-webkit-font-smoothing: antialiased` on the original, `auto` on the rebuild/);
+  } finally {
+    close();
+  }
+});
+
+test('assets keeps a Lottie file, known by what is in it', async () => {
+  assert.ok(isLottie(LOTTIE) && !isLottie('{"layers":[]}') && !isLottie('oops'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roto-lottie-'));
+  const { url, close } = await serve({ '/': '<p>Hi</p><script>fetch("/anim.json");fetch("/data.json")</script>', '/anim.json': LOTTIE, '/data.json': '{"items":[]}' });
+  try {
+    const { code, out } = await roto(dir, 'assets', `${url}/`, '--dir', path.join(dir, 'a'));
+    assert.strictEqual(code, 0, out);
+    assert.deepStrictEqual(fs.readdirSync(path.join(dir, 'a/scenes')).map((f) => f.replace(/-[0-9a-f]{8}\./, '.')), ['anim.json']);
+  } finally {
+    close();
+  }
+});
