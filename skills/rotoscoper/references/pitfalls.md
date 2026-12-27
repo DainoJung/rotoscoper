@@ -76,3 +76,7 @@ When a hero swaps demo screens every few seconds, one measurement only holds the
 ### 17. The phone page jumps while you read
 A demo higher up that grows and shrinks makes the browser move the scroll to keep its place, and the page seems to snap. `roto scroll` reports it as settling by itself.
 **Fix:** check whether the original does it too. If not, give the demo a fixed height, or set `overflow-anchor: none` on it.
+
+### 18. The intro looks right, but is not the same
+Layout within a pixel and screenshots that match are not proof of the intro. A headline that only fades up where the original also grows from 90% looks the same in a still, and a generic stagger passes a quick look.
+**Fix:** trace the first screen's moving elements on both pages and read `roto trace-diff`: start, length and the place, size and opacity each sets off from.
