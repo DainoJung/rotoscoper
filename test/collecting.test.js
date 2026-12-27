@@ -46,6 +46,8 @@ test('an intro shown on the first visit only is traced', async () => {
   try {
     const { code, out } = await roto(dir, 'trace', `${url}/`, '--label', 't=#t', '--duration', '400', '--out', path.join(dir, 't.json'));
     assert.strictEqual(code, 0, out);
+    const bad = await roto(dir, 'trace', `${url}/`, '--label', 'b=a:has-text("Hey")', '--duration', '400');
+    assert.ok(bad.code !== 0 && /--label b: "a:has-text\("Hey"\)" is not a CSS selector/.test(bad.out), bad.out);
     const { rows } = JSON.parse(fs.readFileSync(path.join(dir, 't.json'), 'utf8'));
     const xs = rows.filter((r) => r.t).map((r) => r.t.x).filter((x) => x !== undefined);
     assert.ok(Math.max(...xs) >= 77 && Math.max(...xs) < 200, `x ${xs.slice(-3)}`);
