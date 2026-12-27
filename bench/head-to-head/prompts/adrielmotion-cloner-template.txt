@@ -1,0 +1,4 @@
+/clone-website Rebuild https://adrielmotion.framer.website in this repo. Match its layout and motion on desktop, tablet and phone.
+
+--- appended to the system prompt ---
+No one is watching this session: nobody will answer questions or approve anything, so make your own decisions and keep going until the work is finished. Run any dev or preview server on port 3102; other work on this machine uses other ports, so leave processes on other ports alone. When you are done, leave a file RUN.md in the project root saying how to start the finished site.

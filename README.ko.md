@@ -75,12 +75,9 @@ npm i -g rotoscoper   # then: roto --help
 
 같은 에이전트, 같은 모델, 같은 한 줄 요청, 각각 한 번씩, 사람 개입 없이. 다른 것은 스킬뿐입니다.
 
-<!-- Video: assets/head-to-head.mp4, a 2x2 grid recorded with
-     roto showcase <original> <link-only> <cloner> <rotoscoper> --grid 2x2 --steps "..." -->
+<img src="assets/head-to-head.gif" alt="같은 로딩과 스크롤을 재생하는 네 개의 창: Kaviyan 원본, 링크만 받은 Claude Code, ai-website-cloner-template, rotoscoper. 스크롤이 끝날 때 링크만 받은 리빌드는 캐릭터가 이미 타임라인에 들어가 있고, 나머지 둘은 원본과 같습니다." width="100%">
 
-<img src="assets/head-to-head.png" alt="정면 비교 녹화를 기다리는 네 개의 창: 원본, 링크만 받은 Claude Code, ai-website-cloner-template, rotoscoper" width="100%">
-
-<sub>곧 공개: 원본, 링크만 받은 Claude Code, <a href="https://github.com/JCodesMore/ai-website-cloner-template">ai-website-cloner-template</a>, rotoscoper가 같은 인트로, 스크롤 장면, 호버를 한 그리드에서 재생합니다.</sub>
+<sub>Framer 템플릿인 Kaviyan을 링크만 받은 Claude Code, <a href="https://github.com/JCodesMore/ai-website-cloner-template">ai-website-cloner-template</a>, rotoscoper가 모두 Claude Opus 5.5로 리빌드했습니다. 같은 로딩, 같은 휠 입력으로 <code>roto showcase</code>로 녹화했습니다. 이 사이트와 다른 두 사이트의 점수는 <a href="#다른-도구와-비교">다른 도구와 비교</a>에 있습니다.</sub>
 
 ## 벤치마크
 
@@ -95,7 +92,18 @@ npm i -g rotoscoper   # then: roto --help
 
 ### 다른 도구와 비교
 
-[screenshot-to-code](https://github.com/abi/screenshot-to-code), [ai-website-cloner-template](https://github.com/JCodesMore/ai-website-cloner-template), [open-lovable](https://github.com/firecrawl/open-lovable), 링크만 받은 Claude Code, 그리고 rotoscoper가 각각 같은 링크, 같은 모델(Claude Opus 5.5), 같은 요청으로 사람 도움 없이 한 번씩 실행합니다. 각 실행의 프롬프트, 로그, 걸린 시간과 비용, 코드, 빌드된 페이지를 결과와 함께 여기에 공개할 예정입니다.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/bench-head-to-head-dark.png">
+  <img src="assets/bench-head-to-head.png" alt="세 Framer 템플릿을 rotoscoper, ai-website-cloner-template, 링크만 받은 Claude Code로 한 번씩 리빌드한 결과. 레이아웃 일치: Kaviyan 92.8%, 83.7%, 49.7%; Afterscroll Motion 100%, 92.4%, 88.6%; Adriel Motion 97.6%, 56.1%, 61%. 스크롤 일치: 100%, 87.8%, 73.2%; 92%, 81.8%, 81.8%; 69.4%, 63.5%, 62.9%. 타이밍 일치: Kaviyan 97.1%, 94.1%, 0%; Afterscroll Motion 0%, 100%, 0%; Adriel Motion은 셋 모두 0%." width="100%">
+</picture>
+
+모션이 많은 Framer 템플릿 세 개를 rotoscoper, [ai-website-cloner-template](https://github.com/JCodesMore/ai-website-cloner-template), 링크만 받은 Claude Code가 각각 한 번씩 리빌드했습니다. 같은 모델(Claude Opus 5.5), 같은 요청, 같은 브라우저, 사람 도움 없이.
+
+- **레이아웃과 스크롤**: 모든 사이트에서 rotoscoper가 가장 가깝습니다. 레이아웃은 2위보다 8~37포인트 앞섭니다.
+- **타이밍**: Kaviyan에서는 rotoscoper와 템플릿 모두 인트로를 거의 그대로 재생합니다. Afterscroll에서는 템플릿이 헤드라인 등장을 맞혔고 rotoscoper는 놓쳤습니다. 원본의 단어는 흐릿하게 나타나면서 살짝 커지는데, rotoscoper는 커지지 않습니다. Adriel Motion에서 로딩 때 움직이는 것은 자리를 잡는 작은 라벨 하나뿐이고, 어느 리빌드도 그것을 움직이지 않습니다.
+- **비용**: rotoscoper 세 번에 $27, 템플릿 $81, 링크만 받은 쪽 $29.
+
+프롬프트, 설정, 실행별 시간·비용·도구 호출, 숫자를 인용하기 전에 읽어야 할 점(실행 후 타이밍 채점 방식을 한 번 바꿨고 세 도구에 똑같이 적용했습니다)은 [`bench/head-to-head`](bench/head-to-head)에 있습니다(영어). 따로 API 키가 필요한 screenshot-to-code와 open-lovable은 돌리지 않았습니다.
 
 ### 한 리빌드의 변화
 
@@ -104,7 +112,7 @@ npm i -g rotoscoper   # then: roto --help
   <img src="assets/bench-kaviyan.png" alt="랜딩 페이지 템플릿 Kaviyan. 레이아웃 일치: 완성본 84.5%, 초기 단계 23.2%. 스크롤 일치: 92.7%, 15.9%. 타이밍 일치: 88.2%, 0%." width="100%">
 </picture>
 
-초기 단계는 작업 도중에 배포한 빌드로, 섹션은 모두 자리를 잡았지만 간격과 인트로는 아직 맞지 않은 상태입니다. 완성본은 같은 프로젝트에 남은 측정·수정 라운드를 마친 것입니다. 둘 다 사람이 방향을 잡아 주며 만들었습니다. 명령 한 번으로 돌린 실행을 다른 도구와 비교하는 벤치마크는 준비 중입니다.
+초기 단계는 작업 도중에 배포한 빌드로, 섹션은 모두 자리를 잡았지만 간격과 인트로는 아직 맞지 않은 상태입니다. 완성본은 같은 프로젝트에 남은 측정·수정 라운드를 마친 것입니다. 둘 다 사람이 방향을 잡아 주며 만들었습니다.
 
 수치는 [`bench/results/kaviyan.json`](bench/results/kaviyan.json)에 있습니다. [`bench/sites.json`](bench/sites.json)을 템플릿 삼아 직접 만든 사이트에도 돌려 보세요. `--image`를 주면 위와 같은 그림으로 그려 줍니다.
 
@@ -187,7 +195,7 @@ $ roto compare https://original.example http://localhost:5173
 ## FAQ
 
 **사이트의 코드를 복사하나요?**
-아니요. 값(타이밍, 이징, 크기)을 읽고, 에이전트가 그 값으로 여러분의 스택에 새 코드를 씁니다. 리빌드가 똑같아 보이도록 페이지의 이미지, 폰트, 영상은 내려받습니다. [사용하면 안 되는 경우](#사용하면-안-되는-경우)를 보세요.
+대부분은 값(타이밍, 이징, 크기)을 읽고, 에이전트가 그 값으로 여러분의 스택에 새 코드를 씁니다. 때로는 에이전트가 더 나아갑니다. [정면 비교 실행](bench/head-to-head)에서 한 번은 원본이 서버에서 렌더링한 HTML과 CSS에서 시작했고, 한 번은 페이지에 공개된 스크롤 컴포넌트의 공식을 그대로 썼습니다. 리빌드가 똑같아 보이도록 페이지의 이미지, 폰트, 영상도 내려받습니다. 써도 되는 사이트만 리빌드하세요. [사용하면 안 되는 경우](#사용하면-안-되는-경우)를 보세요.
 
 **아무 사이트에서나 되나요?**
 무엇으로 만들었든 공개 URL이면 됩니다. 페이지에 담긴 모션 값(CSS, JS 스프링, GSAP, Framer, Webflow)은 읽고, 나머지는 실제 브라우저에서 프레임 단위로 측정합니다: 위치, 불투명도, 스크롤, 호버. Canvas와 WebGL은 `roto frames`로 프레임끼리 비교합니다.
