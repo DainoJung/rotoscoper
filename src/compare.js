@@ -73,7 +73,7 @@ function alignSections(A, B, gap = 0.6) {
   while (i > 0 || j > 0) {
     if (i > 0 && j > 0 && D[i][j] === D[i - 1][j - 1] + sectionCost(A[i - 1], B[j - 1])) {
       pairs.push([A[i - 1], B[j - 1]]); i--; j--;
-    } else if (i > 0 && D[i][j] === D[i - 1][j] + gap) {
+    } else if (j === 0 || (i > 0 && D[i][j] === D[i - 1][j] + gap)) { // at the edge there is one way back, whatever 6 * 0.6 comes to
       pairs.push([A[i - 1], null]); i--;
     } else {
       pairs.push([null, B[j - 1]]); j--;

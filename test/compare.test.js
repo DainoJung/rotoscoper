@@ -77,3 +77,9 @@ test('a heading in another weight or optical size is a difference, and a dump fr
   assert.match(compareDumps(h(' wt600'), h(' wt500')), /\(wt\)/);
   assert.strictEqual(compareDumps(h(''), h(' wt500 fvopsz=30')), 'No differences above tolerance.');
 });
+
+test('a rebuild with no sections at all (a 404) ends in a table, not in an endless walk', () => {
+  const many = Array.from({ length: 12 }, (_, i) => [`s${i}`, i * 500, 500, []]);
+  const lines = (a, b) => compareDumps(dump(a), dump(b)).split('\n').length - 2;
+  assert.deepStrictEqual([lines(many, []), lines([], many)], [12, 12]);
+});

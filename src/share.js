@@ -163,6 +163,13 @@ async function describeSections(page, paths) {
 function hideOutside(path) {
   const own = path.reduce((e, i) => (e ? e.children[i] : null), document.body);
   if (!own) return;
+  // With `transition: all`, hidden comes only at the end of the fade, for each child again: the picture is taken before that.
+  if (!document.getElementById('roto-still')) {
+    const still = document.createElement('style');
+    still.id = 'roto-still';
+    still.textContent = '[data-roto-hidden],[data-roto-hidden] *{transition:none!important}';
+    document.head.append(still);
+  }
   for (const el of document.querySelectorAll('body *')) {
     const position = getComputedStyle(el).position;
     if (position !== 'fixed' && position !== 'sticky') continue;
@@ -174,6 +181,7 @@ function hideOutside(path) {
 }
 
 function showAgain() {
+  document.getElementById('roto-still')?.remove();
   for (const el of document.querySelectorAll('[data-roto-hidden]')) {
     el.style.setProperty('visibility', el.getAttribute('data-roto-hidden'));
     el.removeAttribute('data-roto-hidden');
@@ -186,13 +194,23 @@ async function shootSections(page, sections, vp, out, settleMs, after = null) {
   for (const [i, s] of sections.entries()) {
     await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), s.y);
     await page.waitForTimeout(settleMs);
+    // A page can lose height on the way down (a header that shrinks), so where the section lies is read again.
+    const placed = () => page.evaluate((p) => { const e = p && p.reduce((n, i) => (n ? n.children[i] : null), document.body); return e ? Math.round(e.getBoundingClientRect().top + scrollY) : null; }, s.path || null);
+    let y = (await placed()) ?? s.y;
+    for (let n = 0; n < 3 && Math.abs(y - (await page.evaluate(() => scrollY))) > 1; n++) {
+      const before = y;
+      await page.evaluate((to) => scrollTo({ top: to, behavior: 'instant' }), y);
+      await page.waitForTimeout(150);
+      y = (await placed()) ?? s.y;
+      if (y === before) break;
+    }
     if (s.path) await page.evaluate(hideOutside, s.path);
-    const top = await page.evaluate((y) => y - scrollY, s.y);
+    const top = await page.evaluate((to) => to - scrollY, y);
     const file = path.join(out, `section-${i}.jpg`);
     if (top >= 0 && top < vp.height) {
       await page.screenshot({ path: file, type: 'jpeg', quality: 82, clip: { x: 0, y: top, width: vp.width, height: Math.min(s.h, vp.height - top) } });
     } else {
-      await page.screenshot({ path: file, type: 'jpeg', quality: 82, fullPage: true, clip: { x: 0, y: s.y, width: vp.width, height: Math.min(s.h, vp.height) } });
+      await page.screenshot({ path: file, type: 'jpeg', quality: 82, fullPage: true, clip: { x: 0, y, width: vp.width, height: Math.min(s.h, vp.height) } });
     }
     await page.evaluate(showAgain);
     if (after) await after(i, s);
@@ -813,4 +831,4 @@ function describe(out, manifest) {
   ].join('\n');
 }
 
-module.exports = { cutSection, namesOf, CATEGORIES, buildPack, upload, describe, sectionsOf, codeFiles, packCode, packFiles, sourceIndex, isSecret, keyOf, GALLERY, TERMS, NOTICE_FILE, LIMITS };
+module.exports = { shootSections, cutSection, namesOf, CATEGORIES, buildPack, upload, describe, sectionsOf, codeFiles, packCode, packFiles, sourceIndex, isSecret, keyOf, GALLERY, TERMS, NOTICE_FILE, LIMITS };

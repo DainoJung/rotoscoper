@@ -24,6 +24,10 @@
 async function traceMotion(page, { labels, durationMs = 5000 }) {
   return page.evaluate(async ([labels, durationMs]) => {
     const rows = [], classes = [], els = {};
+    // Thrown inside a frame, a selector the page cannot read would leave the recording waiting for ever.
+    for (const [n, sel] of Object.entries(labels)) {
+      try { document.querySelector(sel); } catch (_) { throw new Error(`--label ${n}: "${sel}" is not a CSS selector (text= and :has-text() only work in --do)`); }
+    }
     const cls = (e) => (typeof e.className === 'string' ? e.className : '');
     const opacity = (e) => {
       let o = 1;
