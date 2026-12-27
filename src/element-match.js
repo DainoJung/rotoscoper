@@ -11,10 +11,21 @@
  * The bench picks elements on the original only, so nobody writes selectors
  * for a rebuild and no rebuild is tuned to the test.
  *
+ * skipConsent leaves out cookie and consent notices: they belong to no
+ * design, and a rebuild that drops one should not lose points for it.
+ *
  * Leaves are what a visitor sees: images, SVGs, videos, canvases, elements
  * with their own text, and elements painted with a background image.
  */
-function visibleElements({ selector = null, leavesOnly = false, minSize = 8, minOpacity = 0.3, limit = 0, detail = false } = {}) {
+function visibleElements({ selector = null, leavesOnly = false, minSize = 8, minOpacity = 0.3, limit = 0, detail = false, skipConsent = false } = {}) {
+  const consent = (e) => {
+    for (let p = e; p && p !== document.body; p = p.parentElement) {
+      const text = p.innerText || '';
+      if (text.length > 1200) return false;
+      if (/\bcookies?\b|\bconsent\b/i.test(text)) return true;
+    }
+    return false;
+  };
   const opacity = (e) => {
     let o = 1;
     for (let p = e; p && p !== document.documentElement; p = p.parentElement) o *= +getComputedStyle(p).opacity;
@@ -36,6 +47,7 @@ function visibleElements({ selector = null, leavesOnly = false, minSize = 8, min
     const r = e.getBoundingClientRect();
     if (r.width < minSize || r.height < minSize || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;
     if ((leavesOnly && !leaf(e)) || opacity(e) < minOpacity) continue;
+    if (skipConsent && consent(e)) continue;
     let more = '';
     if (detail) {
       const o = opacity(e), s = getComputedStyle(e);

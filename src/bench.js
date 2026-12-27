@@ -13,7 +13,8 @@
  *            (needs site.scroll: { points })
  *   timing   share of the original's elements that move during the intro
  *            (over at least two frames: a jump, such as a font swapping in,
- *            is not motion)
+ *            is not motion; nor is a loop, still moving in the last 200 ms
+ *            of the trace, nor a cookie or consent notice)
  *            and whose match on the rebuild moves the same way: starting
  *            within 100 ms, lasting within 25% (or 100 ms), from the same
  *            place, size and opacity just before it sets off. Both intros are aligned on their first start, so a
@@ -87,10 +88,12 @@ function scrollScore(origText, rebuildText, tol = 4) {
   return pct(within, total);
 }
 
-function motionOf(rows, name, tol, minMs = 34) {
+function motionOf(rows, name, tol, minMs = 34, restMs = 200) {
   const pts = rows.filter((r) => r[name]).map((r) => ({ t: r.t, v: [r[name].x, r[name].y, r[name].w, r[name].h, r[name].o * 100] }));
   if (pts.length < 2) return null;
   const last = pts[pts.length - 1].v;
+  const tail = pts.filter((p) => p.t >= pts[pts.length - 1].t - restMs);
+  if (tail.some((p) => Math.hypot(...p.v.map((x, i) => x - last[i])) > tol)) return null;
   const away = (v) => Math.hypot(...v.map((x, i) => x - last[i]));
   const total = away(pts[0].v);
   if (total <= tol) return null;
@@ -133,7 +136,7 @@ async function runBench(config, { measureUrl, scrollUrl, elementsUrl, traceUrl, 
   for (const site of config.sites) {
     const { scroll, trace, hover } = site;
     log(`${site.name}: measuring the original`);
-    const targets = trace ? await elementsUrl(site.original, { selector: trace.selector || null, leavesOnly: !trace.selector, limit: trace.limit || 40, waitMs: trace.duration || 4000 }) : [];
+    const targets = trace ? await elementsUrl(site.original, { selector: trace.selector || null, leavesOnly: !trace.selector, limit: trace.limit || 40, skipConsent: true, waitMs: trace.duration || 4000 }) : [];
     const o = {
       layout: await measureUrl(site.original),
       scroll: scroll ? await scrollUrl(site.original, { points: scroll.points, selector: scroll.selector || null, leavesOnly: !scroll.selector, limit: scroll.limit || 40, minSize: 16 }) : null,

@@ -75,12 +75,9 @@ npm i -g rotoscoper   # then: roto --help
 
 Same agent, same model, same one-line request, one run each, nobody steering. Only the skill differs.
 
-<!-- Video: assets/head-to-head.mp4, a 2x2 grid recorded with
-     roto showcase <original> <link-only> <cloner> <rotoscoper> --grid 2x2 --steps "..." -->
+<img src="assets/head-to-head.gif" alt="Four panes playing the same load and scroll: the original Kaviyan page, Claude Code with only the link, ai-website-cloner-template and rotoscoper. At the end of the scroll the link-only rebuild already has the characters in the timeline; the other two match the original." width="100%">
 
-<img src="assets/head-to-head.png" alt="Four panes waiting for the head-to-head recording: the original, Claude Code with only the link, ai-website-cloner-template and rotoscoper" width="100%">
-
-<sub>Coming soon: the original, Claude Code with only the link, <a href="https://github.com/JCodesMore/ai-website-cloner-template">ai-website-cloner-template</a> and rotoscoper, playing the same intro, scroll scene and hover in one grid.</sub>
+<sub>Kaviyan, a Framer template, rebuilt by Claude Code with only the link, by <a href="https://github.com/JCodesMore/ai-website-cloner-template">ai-website-cloner-template</a> and by rotoscoper, all on Claude Opus 5.5. Same load, same wheel input, recorded with <code>roto showcase</code>. Scores for this site and two more are under <a href="#against-other-tools">Against other tools</a>.</sub>
 
 ## Benchmark
 
@@ -95,7 +92,18 @@ Selectors are given for the original only. The rebuild's elements are found by w
 
 ### Against other tools
 
-[screenshot-to-code](https://github.com/abi/screenshot-to-code), [ai-website-cloner-template](https://github.com/JCodesMore/ai-website-cloner-template), [open-lovable](https://github.com/firecrawl/open-lovable), Claude Code with only the link, and rotoscoper each get the same link, the same model (Claude Opus 5.5), the same request and one run, with no human help. The prompts, the logs, the time and the cost of each run, the code and the built pages will be published with the results here.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/bench-head-to-head-dark.png">
+  <img src="assets/bench-head-to-head.png" alt="Three Framer templates, each rebuilt once by rotoscoper, ai-website-cloner-template and Claude Code with only the link. Layout match: Kaviyan 92.8%, 83.7%, 49.7%; Afterscroll Motion 100%, 92.4%, 88.6%; Adriel Motion 97.6%, 56.1%, 61%. Scroll match: 100%, 87.8%, 73.2%; 92%, 81.8%, 81.8%; 69.4%, 63.5%, 62.9%. Timing match: Kaviyan 97.1%, 94.1%, 0%; Afterscroll Motion 0%, 100%, 0%; Adriel Motion 0% for all three." width="100%">
+</picture>
+
+Three motion-heavy Framer templates, rebuilt once each by rotoscoper, [ai-website-cloner-template](https://github.com/JCodesMore/ai-website-cloner-template) and Claude Code with only the link: the same model (Claude Opus 5.5), the same request, the same browser, no human help.
+
+- **Layout and scroll**: rotoscoper is closest on every site, 8 to 37 points ahead of the next on layout.
+- **Timing**: on Kaviyan rotoscoper and the template both play the intro almost exactly. On Afterscroll the template matches the headline's entrance and rotoscoper does not: its words blur in without the slight growth of the original's. On Adriel Motion the only thing that moves on load is a small label that shifts into place, and no rebuild moves it.
+- **Cost**: $27 for rotoscoper's three runs, $81 for the template's, $29 for link only's.
+
+The prompts, the setup, each run's time, cost and tool calls, and what to read before quoting a number (the timing score was changed once after the runs, for all three tools) are in [`bench/head-to-head`](bench/head-to-head). Two tools that need their own API keys, screenshot-to-code and open-lovable, were not run.
 
 ### One rebuild over time
 
@@ -104,7 +112,7 @@ Selectors are given for the original only. The rebuild's elements are found by w
   <img src="assets/bench-kaviyan.png" alt="Kaviyan, a landing page template. Layout match: finished 84.5%, early stage 23.2%. Scroll match: 92.7% and 15.9%. Timing match: 88.2% and 0%." width="100%">
 </picture>
 
-The early stage is a build deployed partway through, with every section in place and the spacing and the intro still off. The finished one is the same project after the remaining measure-and-fix rounds. Both were made with a person steering; a benchmark of one-command runs against other tools is on the way.
+The early stage is a build deployed partway through, with every section in place and the spacing and the intro still off. The finished one is the same project after the remaining measure-and-fix rounds. Both were made with a person steering.
 
 The numbers are in [`bench/results/kaviyan.json`](bench/results/kaviyan.json). Run it on your own sites with [`bench/sites.json`](bench/sites.json) as the template; `--image` draws the results as above:
 
@@ -187,7 +195,7 @@ The method lives in [`skills/rotoscoper`](skills/rotoscoper/SKILL.md). Its refer
 ## FAQ
 
 **Does it copy the site's code?**
-No. It reads values (timings, easings, sizes) and the agent writes new code from them in your stack. It does download the page's images, fonts and videos, so the rebuild looks the same; see [Not intended for](#not-intended-for).
+Mostly it reads values (timings, easings, sizes) and the agent writes new code from them in your stack. Sometimes the agent goes further: in the [head-to-head runs](bench/head-to-head) it once started from the original's server-rendered HTML and CSS, and once kept the formulas of the page's published scroll components. It downloads the page's images, fonts and videos too, so the rebuild looks the same. Rebuild only what you may use; see [Not intended for](#not-intended-for).
 
 **Does it work on any site?**
 Any public URL, whatever built it. Motion values the page ships with (CSS, JS springs, GSAP, Framer, Webflow) are read; everything else is measured in a real browser frame by frame: positions, opacity, scroll and hover. Canvas and WebGL are compared as frames with `roto frames`.

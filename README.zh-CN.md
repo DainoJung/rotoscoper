@@ -75,12 +75,9 @@ npm i -g rotoscoper   # then: roto --help
 
 同一个智能体，同一个模型，同一句请求，各跑一次，无人干预。唯一的区别是技能。
 
-<!-- Video: assets/head-to-head.mp4, a 2x2 grid recorded with
-     roto showcase <original> <link-only> <cloner> <rotoscoper> --grid 2x2 --steps "..." -->
+<img src="assets/head-to-head.gif" alt="四个窗格播放同样的加载和滚动：Kaviyan 原站、只拿到链接的 Claude Code、ai-website-cloner-template 和 rotoscoper。滚动结束时，只拿到链接的重建版本里角色已经进了时间线，另外两个与原站一致。" width="100%">
 
-<img src="assets/head-to-head.png" alt="等待正面对比录像的四个窗格：原站、只拿到链接的 Claude Code、ai-website-cloner-template 和 rotoscoper" width="100%">
-
-<sub>即将推出：原站、只拿到链接的 Claude Code、<a href="https://github.com/JCodesMore/ai-website-cloner-template">ai-website-cloner-template</a> 和 rotoscoper 在同一个网格里播放同样的开场、滚动场景和悬停。</sub>
+<sub>Framer 模板 Kaviyan，分别由只拿到链接的 Claude Code、<a href="https://github.com/JCodesMore/ai-website-cloner-template">ai-website-cloner-template</a> 和 rotoscoper 重建，全部使用 Claude Opus 5.5。同样的加载、同样的滚轮输入，用 <code>roto showcase</code> 录制。这个网站和另外两个网站的分数见<a href="#与其他工具对比">与其他工具对比</a>。</sub>
 
 ## 基准测试
 
@@ -95,7 +92,18 @@ npm i -g rotoscoper   # then: roto --help
 
 ### 与其他工具对比
 
-[screenshot-to-code](https://github.com/abi/screenshot-to-code)、[ai-website-cloner-template](https://github.com/JCodesMore/ai-website-cloner-template)、[open-lovable](https://github.com/firecrawl/open-lovable)、只拿到链接的 Claude Code，以及 rotoscoper，各自拿到同样的链接、同样的模型（Claude Opus 5.5）、同样的请求，各跑一次，没有人工帮助。每次运行的提示词、日志、耗时和费用、代码以及构建出的页面，都会和结果一起在这里公布。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/bench-head-to-head-dark.png">
+  <img src="assets/bench-head-to-head.png" alt="三个 Framer 模板，分别由 rotoscoper、ai-website-cloner-template 和只拿到链接的 Claude Code 各重建一次。布局一致：Kaviyan 92.8%、83.7%、49.7%；Afterscroll Motion 100%、92.4%、88.6%；Adriel Motion 97.6%、56.1%、61%。滚动一致：100%、87.8%、73.2%；92%、81.8%、81.8%；69.4%、63.5%、62.9%。时序一致：Kaviyan 97.1%、94.1%、0%；Afterscroll Motion 0%、100%、0%；Adriel Motion 三者都是 0%。" width="100%">
+</picture>
+
+三个动效丰富的 Framer 模板，分别由 rotoscoper、[ai-website-cloner-template](https://github.com/JCodesMore/ai-website-cloner-template) 和只拿到链接的 Claude Code 各重建一次：同样的模型（Claude Opus 5.5）、同样的请求、同样的浏览器，没有人工帮助。
+
+- **布局和滚动**：每个网站上 rotoscoper 都最接近，布局比第二名高 8 到 37 个百分点。
+- **时序**：在 Kaviyan 上，rotoscoper 和模板都几乎原样播放了开场。在 Afterscroll 上，模板对上了标题的入场，rotoscoper 没有：原站的单词在由模糊变清晰时会略微放大，rotoscoper 的不会。Adriel Motion 加载时唯一会动的是一个归位的小标签，三个重建版本都没有让它动。
+- **费用**：rotoscoper 三次共 $27，模板 $81，只拿到链接的 $29。
+
+提示词、设置、每次运行的耗时、费用和工具调用，以及引用数字前需要了解的事项（运行后时序评分方式改过一次，对三个工具一视同仁）都在 [`bench/head-to-head`](bench/head-to-head)（英文）。需要各自 API 密钥的 screenshot-to-code 和 open-lovable 没有运行。
 
 ### 同一个重建的前后
 
@@ -104,7 +112,7 @@ npm i -g rotoscoper   # then: roto --help
   <img src="assets/bench-kaviyan.png" alt="落地页模板 Kaviyan。布局匹配：完成版 84.5%，早期阶段 23.2%。滚动匹配：92.7% 和 15.9%。时序匹配：88.2% 和 0%。" width="100%">
 </picture>
 
-早期阶段是做到一半时部署的版本，所有区块都已就位，但间距和开场还没对上。完成版是同一个项目跑完剩下几轮测量与修正之后的结果。两者都有人在旁引导。一条命令跑完、与其他工具对比的基准测试正在准备中。
+早期阶段是做到一半时部署的版本，所有区块都已就位，但间距和开场还没对上。完成版是同一个项目跑完剩下几轮测量与修正之后的结果。两者都有人在旁引导。
 
 数据在 [`bench/results/kaviyan.json`](bench/results/kaviyan.json)。以 [`bench/sites.json`](bench/sites.json) 为模板，可以在你自己的站点上运行；加上 `--image` 会画出上面那样的图：
 
@@ -187,7 +195,7 @@ $ roto compare https://original.example http://localhost:5173
 ## 常见问题
 
 **它会复制网站的代码吗？**
-不会。它读取数值（时序、缓动、尺寸），由智能体根据这些数值在你的技术栈里写新代码。为了让重建版本看起来一样，它会下载页面的图片、字体和视频；请参阅[不适用的用途](#不适用的用途)。
+大多数时候，它读取数值（时序、缓动、尺寸），由智能体根据这些数值在你的技术栈里写新代码。有时智能体会走得更远：在[正面对比的运行](bench/head-to-head)中，有一次它从原站服务器渲染的 HTML 和 CSS 起步，还有一次沿用了页面公开的滚动组件里的公式。为了让重建版本看起来一样，它也会下载页面的图片、字体和视频。只重建你有权使用的网站；请参阅[不适用的用途](#不适用的用途)。
 
 **任何网站都能用吗？**
 任何公开 URL 都行，无论用什么构建。页面自带的动效参数（CSS、JS 弹簧、GSAP、Framer、Webflow）会被读取；其余的都在真实浏览器里逐帧测量：位置、不透明度、滚动和悬停。Canvas 和 WebGL 用 `roto frames` 按帧比较。

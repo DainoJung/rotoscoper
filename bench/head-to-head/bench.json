@@ -1,0 +1,81 @@
+{
+  "viewport": "desktop",
+  "tolerance": 4,
+  "sites": [
+    {
+      "name": "Kaviyan",
+      "original": "https://kaviyan.framer.website",
+      "rebuilds": {
+        "Claude Code, link only": "http://localhost:1101",
+        "ai-website-cloner-template": "http://localhost:1102",
+        "Rotoscoper": "http://localhost:1103"
+      },
+      "scroll": {
+        "points": [
+          0,
+          300,
+          600,
+          900,
+          1200,
+          1800,
+          2400,
+          3000
+        ]
+      },
+      "trace": {
+        "duration": 4000
+      }
+    },
+    {
+      "name": "Afterscroll Motion",
+      "original": "https://afterscroll.framer.website",
+      "rebuilds": {
+        "Claude Code, link only": "http://localhost:2101",
+        "ai-website-cloner-template": "http://localhost:2102",
+        "Rotoscoper": "http://localhost:2103"
+      },
+      "scroll": {
+        "points": [
+          0,
+          225,
+          450,
+          900,
+          1350,
+          1800,
+          2250,
+          2700,
+          2925
+        ]
+      },
+      "trace": {
+        "duration": 4000
+      }
+    },
+    {
+      "name": "Adriel Motion",
+      "original": "https://adrielmotion.framer.website",
+      "rebuilds": {
+        "Claude Code, link only": "http://127.0.0.1:3101",
+        "ai-website-cloner-template": "http://127.0.0.1:3102",
+        "Rotoscoper": "http://127.0.0.1:3103"
+      },
+      "scroll": {
+        "points": [
+          0,
+          450,
+          900,
+          1350,
+          1800,
+          2250,
+          2700,
+          3150,
+          3600,
+          4050
+        ]
+      },
+      "trace": {
+        "duration": 4000
+      }
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+[
+  {
+    "site": "Kaviyan",
+    "rebuild": "Rotoscoper",
+    "sections": "20/20",
+    "layoutMatch": 92.8,
+    "medianError": 0,
+    "scrollMatch": 100,
+    "timingMatch": 97.1,
+    "startError": 17,
+    "hoverMatch": null
+  },
+  {
+    "site": "Kaviyan",
+    "rebuild": "ai-website-cloner-template",
+    "sections": "20/20",
+    "layoutMatch": 83.7,
+    "medianError": 0,
+    "scrollMatch": 87.8,
+    "timingMatch": 94.1,
+    "startError": 33,
+    "hoverMatch": null
+  },
+  {
+    "site": "Kaviyan",
+    "rebuild": "Claude Code, link only",
+    "sections": "20/20",
+    "layoutMatch": 49.7,
+    "medianError": 4,
+    "scrollMatch": 73.2,
+    "timingMatch": 0,
+    "startError": 133,
+    "hoverMatch": null
+  },
+  {
+    "site": "Afterscroll Motion",
+    "rebuild": "Rotoscoper",
+    "sections": "6/6",
+    "layoutMatch": 100,
+    "medianError": 0,
+    "scrollMatch": 92,
+    "timingMatch": 0,
+    "startError": 250,
+    "hoverMatch": null
+  },
+  {
+    "site": "Afterscroll Motion",
+    "rebuild": "ai-website-cloner-template",
+    "sections": "6/6",
+    "layoutMatch": 92.4,
+    "medianError": 0,
+    "scrollMatch": 81.8,
+    "timingMatch": 100,
+    "startError": 0,
+    "hoverMatch": null
+  },
+  {
+    "site": "Afterscroll Motion",
+    "rebuild": "Claude Code, link only",
+    "sections": "6/6",
+    "layoutMatch": 88.6,
+    "medianError": 0,
+    "scrollMatch": 81.8,
+    "timingMatch": 0,
+    "startError": 250,
+    "hoverMatch": null
+  },
+  {
+    "site": "Adriel Motion",
+    "rebuild": "Rotoscoper",
+    "sections": "17/17",
+    "layoutMatch": 97.6,
+    "medianError": 0,
+    "scrollMatch": 69.4,
+    "timingMatch": 0,
+    "startError": null,
+    "hoverMatch": null
+  },
+  {
+    "site": "Adriel Motion",
+    "rebuild": "ai-website-cloner-template",
+    "sections": "17/17",
+    "layoutMatch": 56.1,
+    "medianError": 2,
+    "scrollMatch": 63.5,
+    "timingMatch": 0,
+    "startError": null,
+    "hoverMatch": null
+  },
+  {
+    "site": "Adriel Motion",
+    "rebuild": "Claude Code, link only",
+    "sections": "17/17",
+    "layoutMatch": 61,
+    "medianError": 1,
+    "scrollMatch": 62.9,
+    "timingMatch": 0,
+    "startError": 0,
+    "hoverMatch": null
+  }
+]

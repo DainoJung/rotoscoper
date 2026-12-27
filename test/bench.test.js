@@ -49,6 +49,13 @@ test('an element counts as moving from its first frame to where it comes to rest
   assert.deepStrictEqual([m.start, m.duration, m.from], [384, 512, [0, 250, 0, 0, 0]]);
 });
 
+test('a loop that never comes to rest is not part of the intro', () => {
+  const rows = trace({ a: { at: 300 } }).rows.map((r) => ({ ...r, spin: { x: 1257, y: 647, w: 170 + Math.round(20 * Math.abs(Math.sin(r.t / 100))), h: 170, o: 1 } }));
+  assert.strictEqual(motionOf(rows, 'spin', 4), null);
+  assert.ok(motionOf(rows, 'a', 4));
+  assert.deepStrictEqual(timingScore({ rows }, trace({ a: { at: 300 } })), { timingMatch: 100, startError: 0 });
+});
+
 test('results read as one markdown table, with a dash where a score was not asked for', () => {
   const md = table([{ site: 'Kaviyan', rebuild: 'Rotoscoper', sections: '20/20', layoutMatch: 84.2, medianError: 0, scrollMatch: null, timingMatch: 42.9, hoverMatch: 100 }]);
   assert.match(md, /\| Kaviyan \| Rotoscoper \| 20\/20 \| 84.2% \| 0 px \| – \| 42.9% \| 100% \|$/);
