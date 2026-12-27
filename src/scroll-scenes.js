@@ -19,13 +19,14 @@
 function installRecorder() {
   const ids = new Map(), paths = new Map();
   // The same element has the same path in every tab, so what the tabs see of it can be put together.
-  const pathTo = (e) => { let s = ''; for (let p = e; p && p !== document.body; p = p.parentElement || p.getRootNode().host) s = `${p.localName}${p.parentNode ? [...p.parentNode.children].filter((c) => c.localName === p.localName).indexOf(p) : ''}/${s}`; return s; };
+  const pathTo = (e) => { let s = ''; for (let p = e; p && p !== document.body; p = up(p)) s = `${p.localName}${p.parentNode ? [...p.parentNode.children].filter((c) => c.localName === p.localName).indexOf(p) : ''}/${s}`; return s; };
   const rows = [];
   const pins = new Set();
   const media = new Set(['IMG', 'SVG', 'VIDEO', 'CANVAS']);
   const ownText = (e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
   const all = (root) => [...root.querySelectorAll('*')].flatMap((e) => [e, ...(e.shadowRoot ? all(e.shadowRoot) : [])]);
-  const up = (e) => e.parentElement || (e.getRootNode().host || null);
+  // A link taken out of the page is its own root, and its .host is the address's.
+  const up = (e) => e.parentElement || (e.getRootNode() instanceof ShadowRoot ? e.getRootNode().host : null);
   const base = (u) => { try { return decodeURIComponent(new URL(u, location.href).pathname.split('/').pop()).slice(0, 40).replace(/^[^.]*$/, ''); } catch { return ''; } };
   const nameOf = (e) => {
     const tag = e.tagName.toLowerCase();

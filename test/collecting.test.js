@@ -85,3 +85,15 @@ test('assets keeps a Lottie file, known by what is in it', async () => {
     close();
   }
 });
+
+test('scroll goes on when a link it follows is taken out of the page', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roto-gone-'));
+  const { url, close } = await serve({ '/': '<!doctype html><style>body{margin:0;height:4000px}a{position:fixed;top:40px;display:block;width:200px;height:40px}#s{position:fixed;top:200px}</style><a id="l" href="/x">Goes</a><div id="s"><h1 id="h">Fades</h1></div><script>addEventListener("scroll",()=>{h.style.opacity=1-Math.min(1,scrollY/2000);l.style.left=scrollY/10+"px";if(scrollY>900&&window.__rotoScenes)l.remove()})</script>'.replaceAll('l.', 'L.').replace('<script>', '<script>const L=document.getElementById("l");') });
+  try {
+    const { code, out } = await roto(dir, 'scroll', `${url}/`, '--wait', '100', '--settle', '60', '--no-snap');
+    assert.strictEqual(code, 0, out);
+    assert.match(out, /h1 "Fades" \| opacity/);
+  } finally {
+    close();
+  }
+});
