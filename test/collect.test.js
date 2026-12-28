@@ -70,3 +70,43 @@ test('a deep page is written without the outline growing with every level', () =
   const nodes = Array.from({ length: 60 }, (_, i) => ({ id: i + 1, parent: i, tag: 'div', name: `n${i}`, box: [i, 0, 100, 50], style: { padding: '1px', font: '"A"' }, say: {} }));
   assert.strictEqual(writeOutline([['desktop', nodes]]).length, 60);
 });
+
+const SWAPS = `<!doctype html><title>Swaps</title>
+<style>:root{--ink:#ff0000} *{box-sizing:border-box;margin:0} section{height:800px;padding:40px} .red{fill:#00ff00} .dot{display:inline-block;width:4px;height:4px;background:#000} [hidden]{display:none} .sub{display:none;position:absolute;top:40px;width:200px;height:80px;background:#eee} li:hover .sub{display:block}</style>
+<header style="height:60px"><nav><ul><li style="width:90px"><span>Features</span><div class="sub"><p>Notes page</p></div></li></ul></nav></header>
+<div style="position:absolute;top:10px;right:10px"><button id="burger" style="width:30px;height:30px" onclick="document.getElementById('drawer').hidden=false"><svg width="20" height="20" viewBox="0 0 20 20"><path fill="var(--ink)" d="M0 5h20"/><path class="red" d="M0 9h20"/></svg></button></div>
+<div id="drawer" hidden style="position:fixed;inset:80px 0 0 0;background:#fff"><p>Drawer words</p></div>
+<main>
+<section id="a"><h2>Tools</h2><div><div role="button" class="t" onclick="pick(0)">Domains</div><div role="button" class="t" onclick="pick(1)">Codes</div></div><div style="height:100px;width:300px"><p id="panel">Panel zero</p></div>
+<button onclick="document.getElementById('film').hidden=false">Play demo</button><div id="film" hidden role="dialog" style="position:fixed;inset:100px;background:#ccc"><p>Film words</p></div>
+<p style="width:120px">Press <a href="#x" class="w" onclick="late.textContent='Late words'">wide of it all</a> or <a href="#y" class="w">other</a></p><p id="late">Early words</p>
+<button onclick="fetch('/sent',{method:'POST'})">Wave</button><button onclick="fetch('/sent',{method:'POST'})">Send</button></section>
+<section id="b"><h2>Dots</h2><div>${'<i class="dot"></i>'.repeat(40)}</div><p id="clock">0</p></section>
+</main>
+<script>function pick(i){panel.textContent=['Panel zero','Panel one'][i]} setInterval(()=>{clock.textContent=+clock.textContent+1},200)</script>`;
+
+test('collect opens what says nothing about itself, sends nothing, and keeps the colours of icons', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roto-swaps-'));
+  const sent = [];
+  const server = http.createServer((q, r) => { if (q.method !== 'GET') sent.push(q.url); r.writeHead(q.url === '/' ? 200 : 404, { 'content-type': 'text/html' }).end(q.url === '/' ? SWAPS : ''); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const out = path.join(dir, 'spec');
+    const { failed } = await collect(`http://127.0.0.1:${server.address().port}/`, { out, dir: path.join(dir, 'assets'), waitMs: 100, settleMs: 50, only: ['outline', 'states'] });
+    assert.deepStrictEqual(failed, []);
+    const all = (d) => fs.readdirSync(path.join(out, d)).filter((f) => !f.endsWith('.jpg')).map((f) => fs.readFileSync(path.join(out, d, f), 'utf8'));
+    const states = all('states'), said = states.join('\n=====\n');
+    assert.ok(states.some((s) => /hover "Features" \(desktop/.test(s) && /"Notes page"/.test(s)), said);
+    assert.ok(states.some((s) => /click "Codes"/.test(s) && /"Panel one"/.test(s)), said);
+    assert.ok(states.some((s) => /click "Play demo"/.test(s) && /"Film words"/.test(s)), said);
+    assert.ok(states.some((s) => /click "wide of it all"/.test(s) && /"Late words"/.test(s)), said);
+    assert.ok(states.some((s) => /\(phone/.test(s) && /"Drawer words"/.test(s)), said);
+    assert.ok(!/click "Wave"/.test(said), 'a clock elsewhere is not what a button did');
+    assert.deepStrictEqual(sent, []);
+    assert.ok(all('svg').some((s) => /fill="rgb\(255, 0, 0\)"/.test(s) && /fill="rgb\(0, 255, 0\)"/.test(s)), all('svg').join('\n'));
+    assert.match(all('page').join('\n'), /37 more like these at /);
+  } finally {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

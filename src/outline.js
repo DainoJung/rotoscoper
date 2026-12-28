@@ -45,6 +45,12 @@ function installReader() {
   ];
   const HANDED = ['color', 'text-align', 'text-transform', 'letter-spacing', 'white-space', 'text-wrap', 'font-variation-settings', 'font-feature-settings', '-webkit-font-smoothing', 'font-style', 'cursor', 'list-style-type', 'text-shadow', 'fill', 'stroke'];
   const fontOf = (s) => `${s.fontWeight} ${n(s.fontSize)}/${s.lineHeight === 'normal' ? 'normal' : n(s.lineHeight)} ${s.fontFamily.split(',').map((f) => f.trim().replace(/["']/g, '')).filter((f) => !/placeholder|fallback/i.test(f)).slice(0, 2).join(', ')}`;
+  // Ten properties that move alike are one entry: "color, fill 0.15s ease".
+  const shortly = (v) => {
+    const by = new Map();
+    for (const part of v.split(/,\s*(?![^(]*\))/)) { const [, k, how] = part.match(/^(\S+)\s*(.*)$/) || [null, part, '']; if (/^--/.test(k)) continue; by.set(how, [...(by.get(how) || []), k]); }
+    return [...by].map(([how, ks]) => `${ks.join(' ')} ${how}`.trim()).join(', ');
+  };
   const styles = (e, s, up, pseudo) => {
     const out = {};
     const inline = /^inline$/.test(s.display);
@@ -77,7 +83,7 @@ function installReader() {
     const side = (k) => (parseFloat(s[`border${k}Width`]) && s[`border${k}Style`] !== 'none' ? `${n(s[`border${k}Width`])} ${s[`border${k}Style`]} ${hex(s[`border${k}Color`])}` : '');
     const sides = ['Top', 'Right', 'Bottom', 'Left'].map(side);
     if (sides.every((x) => x && x === sides[0])) out.border = sides[0]; else ['top', 'right', 'bottom', 'left'].forEach((k, i) => { if (sides[i]) out[`border-${k}`] = sides[i]; });
-    if (!/^(all|none)?( 0s)*( ease)?( 0s)*$/.test(s.transition) && s.transitionDuration.split(', ').some((d) => parseFloat(d))) out.transition = n(s.transition).slice(0, 300);
+    if (!/^(all|none)?( 0s)*( ease)?( 0s)*$/.test(s.transition) && s.transitionDuration.split(', ').some((d) => parseFloat(d))) out.transition = shortly(n(s.transition)).slice(0, 300);
     const font = fontOf(s);
     if (pseudo || !up || fontOf(up) !== font) out.font = font;
     for (const k of HANDED) {
@@ -89,8 +95,26 @@ function installReader() {
     }
     return out;
   };
+  // A colour an icon takes from a class or a variable is lost with the page's stylesheet: it is written on the shape itself.
+  const PAINT = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'fill-rule', 'opacity', 'fill-opacity', 'stroke-opacity', 'stop-color', 'stop-opacity', 'flood-color'];
+  const paint = (from, to) => {
+    const s = getComputedStyle(from), up = from.parentElement && from.parentElement.closest('svg') ? getComputedStyle(from.parentElement) : null;
+    for (const k of PAINT) {
+      const own = from.getAttribute(k), v = s.getPropertyValue(k);
+      if (!v || (own !== null && !/var\(/.test(own) && !from.getAttribute('class') && !from.style.getPropertyValue(k))) continue;
+      if (/^currentcolor$/i.test(own || '')) continue;
+      // Only a gradient's stops have a stop colour, only a flood a flood colour.
+      if (/^stop/.test(k) !== (from.localName === 'stop') || /^flood/.test(k) !== /^fe(Flood|DropShadow)$/.test(from.localName)) continue;
+      const handed = !/opacity$/.test(k) || /^(fill|stroke)-/.test(k);
+      const plain = { fill: 'rgb(0, 0, 0)', stroke: 'none', 'stroke-width': '1px', 'stroke-dasharray': 'none', 'stroke-linecap': 'butt', 'stroke-linejoin': 'miter', 'fill-rule': 'nonzero' }[k] || (/opacity/.test(k) ? '1' : '');
+      if (own === null && v === (up && handed ? up.getPropertyValue(k) : plain)) continue;
+      to.setAttribute(k, /^(fill|stroke|stop-color|flood-color)$/.test(k) && v === s.color && v !== 'rgb(0, 0, 0)' && !/var\(/.test(own || '') ? 'currentColor' : v.replace(/url\(["']?[^#"')]*(#[^"')]+)["']?\)/, 'url($1)'));
+    }
+    [...from.children].forEach((c, i) => { if (to.children[i]) paint(c, to.children[i]); });
+  };
+  const painted = (e) => { const c = e.cloneNode(true); if (e.nodeType === 1) paint(e, c); return c; };
   const used = (svg) => {
-    const copy = svg.cloneNode(true);
+    const copy = painted(svg);
     for (const u of copy.querySelectorAll('use')) {
       const ref = u.getAttribute('href') || u.getAttribute('xlink:href') || '';
       const from = ref.startsWith('#') && ref.length > 1 ? document.getElementById(ref.slice(1)) : null;
@@ -98,7 +122,7 @@ function installReader() {
       if (from.localName === 'symbol' && from.getAttribute('viewBox') && !copy.getAttribute('viewBox')) copy.setAttribute('viewBox', from.getAttribute('viewBox'));
       const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       for (const a of u.attributes) if (/^(fill|stroke|transform|opacity)$/.test(a.name)) g.setAttribute(a.name, a.value);
-      g.append(...(from.localName === 'symbol' ? [...from.childNodes] : [from]).map((c) => c.cloneNode(true)));
+      g.append(...(from.localName === 'symbol' ? [...from.childNodes] : [from]).map(painted));
       u.replaceWith(g);
     }
     for (const e of [copy, ...copy.querySelectorAll('*')]) for (const a of [...e.attributes]) if (/^(class|style|data-.*|aria-.*|role|focusable|tabindex)$/.test(a.name) && !(a.name === 'style' && e !== copy)) e.removeAttribute(a.name);
@@ -154,6 +178,25 @@ function installReader() {
       };
       walk(root, 0, null);
       return out;
+    },
+    /** What each thing that holds words or a picture shows now, by its number. */
+    says() {
+      const out = {};
+      const walk = (e) => {
+        if (SKIP.test(e.tagName)) return;
+        const s = getComputedStyle(e), r = e.getBoundingClientRect();
+        if (!shows(e, s, r)) return;
+        const own = e.localName === 'img' || e.localName === 'video' ? e.currentSrc || e.src : [...e.childNodes].filter((c) => c.nodeType === 3).map((c) => c.nodeValue).join(' ').trim();
+        if (own) out[idOf(e)] = own;
+        if (e.localName !== 'svg') for (const c of kidsOf(e)) walk(c);
+      };
+      walk(document.body);
+      return out;
+    },
+    /** The block of the page an element belongs to: the nearest thing around it that is as large as a section. */
+    around(e) {
+      for (let p = e; p && p !== document.body; p = p.parentElement) { const r = p.getBoundingClientRect(); if (getComputedStyle(p).position === 'fixed' || (r.height >= 320 && r.width >= innerWidth * 0.5)) return p; }
+      return document.body;
     },
     /** The numbers of all that can be seen now. */
     seen() {
@@ -266,7 +309,16 @@ function writeOutline(readings, { fileOf = (s) => s } = {}) {
     lines.push(line);
     for (const [w, p] of Object.entries(node.pseudo || {})) lines.push(`${pad}  ${w} {${css(p)}}`);
     let last = null;
-    for (const c of list(id)) {
+    // Ninety dots of a pattern: a few in full, then the places of the rest.
+    const all = list(id), bare = (c) => { const f = first(c); return !list(c).length && !f.text && !f.svg && !f.say.src ? `${f.tag} ${f.name} ${Object.keys(f.pseudo || {})}` : ''; };
+    const many = new Set();
+    for (let i = 0; i < all.length;) { let j = i + 1; const b = bare(all[i]); while (b && j < all.length && bare(all[j]) === b) j++; if (j - i > 8) for (let k = i + 3; k < j; k++) many.add(all[k]); i = j; }
+    for (const [i, c] of all.entries()) {
+      if (many.has(c)) {
+        if (!many.has(all[i - 1])) { const run = []; for (let k = i; many.has(all[k]) && (k === i || bare(all[k]) === bare(c)); k++) run.push(all[k]); lines.push(`${pad}  ${run.length} more like these at ${run.slice(0, 40).map((x) => box(first(x).box)).join('; ')}${run.length > 40 ? '; …' : ''}`); }
+        last = null;
+        continue;
+      }
       const s = shapeOf(c), big = count(c);
       if (last && s === last && big > 2) {
         const b = at.get(c).by;
