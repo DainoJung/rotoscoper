@@ -289,8 +289,9 @@ async function collect(url, { out = 'spec', dir = 'public/assets', waitMs = 1500
       const base = (u) => u.split('?')[0], bases = new Set([...have].map(base));
       const missing = [...seen].filter((u) => !have.has(u) && !bases.has(base(u)) && !/\/_next\/image/.test(u)).slice(0, 120);
       got.assets.later = [];
+      const context = storageState ? await browser.newContext({ storageState }) : null; // signed in, the files are too
       await run([...missing.entries()].map(([i, u]) => [`later ${i}`, async () => {
-        const f = await download(u, path.join(dir, 'later'), url);
+        const f = await download(u, path.join(dir, 'later'), url, context && context.request);
         if (f.bytes < 100 || /\.(bin|html?)$/.test(f.file)) fs.unlinkSync(f.file); else got.assets.later.push({ url: u, ...f });
       }]), 6, () => {});
       write('assets.json', JSON.stringify(got.assets, null, 2));

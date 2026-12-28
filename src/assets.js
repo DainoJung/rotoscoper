@@ -87,14 +87,21 @@ function videoList() {
   }).filter((v) => v.url);
 }
 
-async function download(url, dir, referer) {
+// `request`, when given, is the page's own request context: it sends the sign-in cookies with each download.
+async function download(url, dir, referer, request = null) {
   if (url.startsWith('data:')) {
     const m = url.match(/^data:([^;,]+)(;base64)?,(.*)$/s);
     if (!m) throw new Error('unreadable data URL');
     const body = m[2] ? Buffer.from(m[3], 'base64') : Buffer.from(decodeURIComponent(m[3]));
     return save(body, fileName(url, extFor(m[1], 'data:x'), 'inline'), dir);
   }
-  const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 rotoscoper', Referer: referer, Accept: '*/*' } });
+  const headers = { 'User-Agent': 'Mozilla/5.0 rotoscoper', Referer: referer, Accept: '*/*' };
+  if (request) {
+    const res = await request.get(url, { headers });
+    if (!res.ok()) throw new Error(`HTTP ${res.status()}`);
+    return save(await res.body(), fileName(url, extFor(res.headers()['content-type'], url)), dir);
+  }
+  const res = await fetch(url, { headers });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body = Buffer.from(await res.arrayBuffer());
   return save(body, fileName(url, extFor(res.headers.get('content-type'), url)), dir);
@@ -139,36 +146,42 @@ async function collectAssets(openPage, browser, url, { viewport = 'desktop', sec
   const faces = await page.evaluate(fontFaces);
   const found = await page.evaluate(videoList);
   const videos = found.filter((v) => !v.url.startsWith('blob:'));
-  await page.context().close();
+  // Signed in, the files are downloaded through the page's context so they carry its cookies; it closes after.
+  const context = page.context();
+  const request = storageState ? context.request : null;
+  if (!request) await context.close();
+  try {
+    const failed = [];
+    // A stream fed by a script has no file to download; its playlist does, when the page asked for one.
+    const streamed = found.filter((v) => v.url.startsWith('blob:'));
+    const playlists = [...requested.playlist];
+    for (const v of streamed) failed.push(`a streamed video, ${v.rendered.join('x')}${v.poster ? `, poster ${v.poster}` : ''}: no file to download${playlists.length ? ', see the playlists' : ''}`);
+    for (const u of streamed.length ? playlists : []) failed.push(`${u}: a stream's playlist (ffmpeg -i <url> -c copy out.mp4 saves it)`);
+    const fetchOne = async (u, kind) => {
+      try { return await download(u, path.join(dir, kind), url, request); } catch (e) { failed.push(`${u}: ${e.message}`); return null; }
+    };
 
-  const failed = [];
-  // A stream fed by a script has no file to download; its playlist does, when the page asked for one.
-  const streamed = found.filter((v) => v.url.startsWith('blob:'));
-  const playlists = [...requested.playlist];
-  for (const v of streamed) failed.push(`a streamed video, ${v.rendered.join('x')}${v.poster ? `, poster ${v.poster}` : ''}: no file to download${playlists.length ? ', see the playlists' : ''}`);
-  for (const u of streamed.length ? playlists : []) failed.push(`${u}: a stream's playlist (ffmpeg -i <url> -c copy out.mp4 saves it)`);
-  const fetchOne = async (u, kind) => {
-    try { return await download(u, path.join(dir, kind), url); } catch (e) { failed.push(`${u}: ${e.message}`); return null; }
-  };
+    const images = (await pool(inventory.images.filter((im) => !(im.natural && im.natural[0] <= 2 && im.natural[1] <= 2)), 6, async (im) => ({ ...im, ...(await fetchOne(im.url, 'images')) })))
+      .filter((im) => im.file);
+    // A stylesheet can name sixty faces where the page draws with three.
+    const fontUrls = [...new Set([...(loadedFontsOnly && requested.font.size ? [] : faces.flatMap((f) => f.urls.slice(0, 1))), ...requested.font])];
+    const fontFiles = new Map((await pool(fontUrls, 6, async (u) => [u, await fetchOne(u, 'fonts')])).filter(([, f]) => f));
+    const fonts = fontUrls.filter((u) => fontFiles.has(u)).map((u) => {
+      const face = faces.find((f) => f.urls.includes(u));
+      return { url: u, ...fontFiles.get(u), family: face ? face.family : null, weight: face ? face.weight : null, style: face ? face.style : null, unicodeRange: face ? face.unicodeRange : null };
+    });
+    const videoUrls = [...new Set([...videos.map((v) => v.url), ...requested.media])];
+    const videoFiles = new Map((await pool(videoUrls, 3, async (u) => [u, await fetchOne(u, 'videos')])).filter(([, f]) => f));
+    const videoEntries = videoUrls.filter((u) => videoFiles.has(u))
+      .map((u) => ({ url: u, ...videoFiles.get(u), ...(videos.find((v) => v.url === u) || {}) }));
 
-  const images = (await pool(inventory.images.filter((im) => !(im.natural && im.natural[0] <= 2 && im.natural[1] <= 2)), 6, async (im) => ({ ...im, ...(await fetchOne(im.url, 'images')) })))
-    .filter((im) => im.file);
-  // A stylesheet can name sixty faces where the page draws with three.
-  const fontUrls = [...new Set([...(loadedFontsOnly && requested.font.size ? [] : faces.flatMap((f) => f.urls.slice(0, 1))), ...requested.font])];
-  const fontFiles = new Map((await pool(fontUrls, 6, async (u) => [u, await fetchOne(u, 'fonts')])).filter(([, f]) => f));
-  const fonts = fontUrls.filter((u) => fontFiles.has(u)).map((u) => {
-    const face = faces.find((f) => f.urls.includes(u));
-    return { url: u, ...fontFiles.get(u), family: face ? face.family : null, weight: face ? face.weight : null, style: face ? face.style : null, unicodeRange: face ? face.unicodeRange : null };
-  });
-  const videoUrls = [...new Set([...videos.map((v) => v.url), ...requested.media])];
-  const videoFiles = new Map((await pool(videoUrls, 3, async (u) => [u, await fetchOne(u, 'videos')])).filter(([, f]) => f));
-  const videoEntries = videoUrls.filter((u) => videoFiles.has(u))
-    .map((u) => ({ url: u, ...videoFiles.get(u), ...(videos.find((v) => v.url === u) || {}) }));
+    // Animations and 3D scenes a player loads: Lottie, Rive, glTF, Spline.
+    const scenes = (await pool([...requested.scene], 3, async (u) => ({ url: u, ...(await fetchOne(u, 'scenes')) }))).filter((f) => f.file);
 
-  // Animations and 3D scenes a player loads: Lottie, Rive, glTF, Spline.
-  const scenes = (await pool([...requested.scene], 3, async (u) => ({ url: u, ...(await fetchOne(u, 'scenes')) }))).filter((f) => f.file);
-
-  return { page: url, viewport: inventory.viewport, section: sectionSelector, images, fonts, videos: videoEntries, ...(scenes.length ? { scenes } : {}), failed };
+    return { page: url, viewport: inventory.viewport, section: sectionSelector, images, fonts, videos: videoEntries, ...(scenes.length ? { scenes } : {}), failed };
+  } finally {
+    if (request) await context.close();
+  }
 }
 
 function summary(manifest) {
