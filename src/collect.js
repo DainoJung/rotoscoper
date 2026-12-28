@@ -18,7 +18,7 @@ const { findSections, scrollPage, measure } = require('./section-geometry.js');
 const { installReader, partsOf, writeOutline, renumber, rulesNow } = require('./outline.js');
 const { scrollScenes, scenesTable } = require('./scroll-scenes.js');
 const { extract } = require('./motion-extract.js');
-const { collectAssets, download, summary } = require('./assets.js');
+const { collectAssets, download, isJson, isLottie, summary } = require('./assets.js');
 const { coverNow } = require('./check.js');
 
 const WIDTHS = [['desktop', 1440, 900], ['tablet', 810, 1080], ['phone', 390, 844]];
@@ -76,71 +76,105 @@ async function outlines(page, { out, settleMs, note }) {
   return { read, order, frames, rules, svgs, pictures };
 }
 
-// Runs in the page: what opens something when it is clicked. Never a form's button, never a link that leaves.
-function openers() {
+// Runs in the page: what opens something when it is clicked, or shows another panel. Never a form's button, never a link that leaves.
+// kind: 'expand' says it opens, 'tab' and 'choice' swap what is shown, 'plain' is a button that says nothing about itself.
+function openers({ phone = false } = {}) {
   const R = window.__rotoRead, out = [], had = new Set();
   const label = (e) => (e.getAttribute('aria-label') || e.innerText || e.id || '').replace(/\s+/g, ' ').trim().slice(0, 40);
-  const add = (e, how) => {
+  const add = (e, how, kind = 'expand') => {
     const r = e.getBoundingClientRect();
     if (had.has(e) || r.width < 6 || r.height < 6 || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return;
     if (e.closest('form') && !e.hasAttribute('aria-haspopup')) return;
-    if (/accept|reject|cookie|consent|submit|buy|purchase|checkout|sign ?up|log ?in|delete|download/i.test(label(e))) return;
+    if (/accept|reject|cookie|consent|submit|buy|purchase|checkout|sign ?up|log ?in|delete/i.test(label(e))) return;
+    if (/download/i.test(label(e)) && !(e.localName === 'button' && e.getAttribute('aria-haspopup') === 'dialog')) return;
+    // A button that says nothing about itself may do something to someone: only words that show or play.
+    if (kind === 'plain' && /\b(send|subscribe|post|publish|like|vote|contact|share|follow|add|book|pay|order|save|copy|upload|apply|join|register|get|try|start|request|confirm|agree|allow|remove|clear|reset|report)\b/i.test(label(e))) return;
+    if ([...had].some((x) => x.contains(e) && x.getBoundingClientRect().height < r.height + 4)) return;
     had.add(e);
     const kin = e.parentElement && [e.localName, e.className, e.getAttribute('role'), e.closest('header,nav') ? 1 : 0].join('|');
-    out.push({ id: R.idOf(e), label: label(e) || e.localName, how, kin, y: Math.round(r.y + scrollY) });
+    out.push({ id: R.idOf(e), label: label(e) || (kind === 'menu' ? 'menu' : e.localName), how, kind, kin, y: Math.round(r.y + scrollY) });
   };
+  // At the top of the page, or pinned to the top of the screen.
+  const top = (r) => r.y + scrollY < 90 || (r.y >= 0 && r.y < 90);
   const link = (e) => e.localName === 'a' && !/^(#|javascript:|$)/.test(e.getAttribute('href') || '');
-  for (const e of document.querySelectorAll('[role=tab]:not([aria-selected=true]), [aria-expanded=false], [aria-haspopup]:not([aria-haspopup=false]), summary, [data-state=closed]:is(button,[role=button])')) add(e, link(e) ? 'hover' : 'click');
+  for (const e of document.querySelectorAll('[role=tab]:not([aria-selected=true]), [aria-expanded=false], [aria-haspopup]:not([aria-haspopup=false]), summary, [data-state=closed]:is(button,[role=button])')) add(e, link(e) ? 'hover' : 'click', e.getAttribute('role') === 'tab' ? 'tab' : 'expand');
   // A bare button in the header with no words is the menu.
   for (const e of document.querySelectorAll('header button, nav button, header [role=button], nav [role=button], [class*=burger i], [class*=menu-toggle i]')) if (!(e.innerText || '').trim() || /menu/i.test(label(e))) add(e, 'click');
-  return out;
+  // So is one at the top of the screen that stands outside any header.
+  for (const e of document.querySelectorAll('button, [role=button]')) { const r = e.getBoundingClientRect(); if (!(e.innerText || '').trim() && r.width < 90 && r.height < 90 && top(r)) add(e, 'click', 'menu'); }
+  // A word in the bar can open a menu when pointed at and say nothing about it.
+  if (!phone) for (const e of document.querySelectorAll('header *, nav *')) { const r = e.getBoundingClientRect(); if (top(r) && r.height < 90 && [...e.childNodes].some((c) => c.nodeType === 3 && c.nodeValue.trim()) && !e.closest('[aria-expanded]')) add(e, 'hover', 'bar'); }
+  for (const e of document.querySelectorAll('[aria-pressed=false], [role=button], [role=radio][aria-checked=false], button, a[href^="#"]')) {
+    if (link(e) || e.closest('header, nav, footer') || e.disabled || e.getAttribute('aria-disabled') === 'true' || e.getAttribute('aria-expanded') === 'true' || e.getAttribute('aria-selected') === 'true' || e.getAttribute('aria-pressed') === 'true' || !label(e)) continue;
+    const alike = [...document.querySelectorAll(e.localName)].filter((x) => x !== e && x.className === e.className && Math.abs(x.getBoundingClientRect().y - e.getBoundingClientRect().y) < 900);
+    if (e.localName === 'a' && !alike.length) continue;
+    add(e, 'click', alike.length && (e.localName !== 'button' || e.hasAttribute('aria-pressed') || alike.some((x) => x.parentElement === e.parentElement)) ? 'choice' : 'plain');
+  }
+  // The menu first: a panel left open further down would take its click.
+  return out.sort((a, b) => (b.kind === 'menu') - (a.kind === 'menu'));
 }
 
 /** Opens what can be opened, one at a time, and keeps what came up. */
-async function states(open, name, { out, most, budgetMs, svgs, writeSvg }) {
+async function states(open, name, { out, most, budgetMs, writeSvg, part = [0, 1] }) {
   const found = [], skipped = [], began = Date.now();
+  const phone = name === 'phone';
+  let mute = false;
   const fresh = async () => {
+    mute = false;
     const page = await open(name);
     const home = page.url();
-    // Nothing clicked may lead away.
-    await page.route('**/*', (r) => (r.request().isNavigationRequest() && r.request().frame() === page.mainFrame() && r.request().url().split('#')[0] !== home.split('#')[0] ? r.abort() : r.fallback()));
+    // Nothing clicked may lead away, and a button that says nothing about itself may not send anything either.
+    await page.route('**/*', (r) => (mute && !/^(GET|HEAD|OPTIONS)$/.test(r.request().method()) ? r.abort() : r.request().isNavigationRequest() && r.request().frame() === page.mainFrame() && r.request().url().split('#')[0] !== home.split('#')[0] ? r.abort() : r.fallback()));
     await scrollPage(page, { step: 900, waitMs: 120 });
     await page.evaluate(installReader);
     return page;
   };
   let page = await fresh();
-  const list = await page.evaluate(openers);
+  const list = await page.evaluate(openers, { phone });
   // Of a long row of equal things (twelve questions), the first two tell how all of them open; tabs and menus each hold their own.
   const kin = new Map();
-  const todo = list.filter((o) => { const n = (kin.get(o.kin) || 0) + 1; kin.set(o.kin, n); return n <= (/\|tab\||\|1$/.test(o.kin) ? 14 : 2); });
+  const todo = list.filter((o) => { const n = (kin.get(o.kin) || 0) + 1; kin.set(o.kin, n); return n <= (o.kind === 'choice' ? (phone ? 2 : 14) : /\|tab\||\|1$/.test(o.kin) ? 14 : 2); }).map((o, i) => ({ ...o, turn: i + 1 })).filter((o, i) => i % part[1] === part[0]);
   const home = page.url();
   for (const [i, o] of todo.entries()) {
     if (found.length >= most || Date.now() - began > budgetMs) { skipped.push(...todo.slice(i).map((x) => x.label)); break; }
     try {
-      const spot = async () => page.evaluate((id) => { const e = window.__rotoRead && window.__rotoRead.el(id); if (!e || !e.isConnected) return null; const r0 = e.getBoundingClientRect(); if (r0.y < 60 || r0.bottom > innerHeight - 20) e.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, o.id);
+      const spot = async () => page.evaluate((id) => { const e = window.__rotoRead && window.__rotoRead.el(id); if (!e || !e.isConnected) return null; const r0 = e.getBoundingClientRect(); if (r0.y < 60 || r0.bottom > innerHeight - 20) e.scrollIntoView({ block: 'center', behavior: 'instant' }); const mid = (r) => [r.x + r.width / 2, r.y + r.height / 2];
+        // Words over two lines have nothing in the middle of their box: press where the thing itself is.
+        const hits = ([x, y]) => { let t = document.elementFromPoint(x, y); while (t && t.shadowRoot && t.shadowRoot.elementFromPoint(x, y) && t.shadowRoot.elementFromPoint(x, y) !== t) t = t.shadowRoot.elementFromPoint(x, y); return Boolean(t) && (e.contains(t) || t.contains(e) && getComputedStyle(e).display === 'contents'); };
+        const spots = [e.getBoundingClientRect(), ...e.getClientRects()].map(mid); return spots.find(hits) || spots[0]; }, o.id);
       let at = await spot();
       if (!at) {
         // The page drew itself anew: look for the same words again.
-        const again = (await page.evaluate(openers)).find((x) => x.label === o.label && x.how === o.how);
+        const again = (await page.evaluate(openers, { phone })).find((x) => x.label === o.label && x.how === o.how);
         if (!again) { skipped.push(o.label); continue; }
         o.id = again.id; at = await spot();
       }
       await page.waitForTimeout(250);
       at = await spot();
+      const swaps = /^(tab|choice|plain)$/.test(o.kind);
+      const says = () => page.evaluate(() => window.__rotoRead.says());
+      const said = swaps ? [await says()] : [];
+      if (swaps) { await page.waitForTimeout(700); said.push(await says()); }
       const before = new Set(await page.evaluate(() => window.__rotoRead.seen()));
       const height = await page.evaluate(() => document.documentElement.scrollHeight);
       const come = async () => {
         await page.waitForTimeout(800);
         const now = await page.evaluate(() => window.__rotoRead.seen());
         const fresh = now.filter((id) => !before.has(id));
-        return page.evaluate((ids) => { const set = new Set(ids.map((id) => window.__rotoRead.el(id))); return [...set].filter((e) => { for (let p = e.parentElement || (e.getRootNode().host ?? null); p; p = p.parentElement) if (set.has(p)) return false; const r = e.getBoundingClientRect(); return r.width * r.height > 400; }).map((e) => window.__rotoRead.idOf(e)); }, fresh);
+        // The page moves by itself elsewhere: only what lies in the same block, or over the page, came from here.
+        const roots = await page.evaluate(({ ids, from, bar }) => { const R = window.__rotoRead, set = new Set(ids.map((id) => R.el(id))), at = R.el(from), block = at && !bar ? R.around(at) : null; const over = (e) => { for (let p = e; p && p !== document.body; p = p.parentElement) if (/fixed/.test(getComputedStyle(p).position) || /^(dialog|menu)$/.test(p.getAttribute('role') || p.localName) || p.hasAttribute('data-radix-popper-content-wrapper')) return true; return false; }; return [...set].filter((e) => { if (block && !block.contains(e) && !over(e)) return false; for (let p = e.parentElement || (e.getRootNode().host ?? null); p; p = p.parentElement) if (set.has(p)) return false; const r = e.getBoundingClientRect(); return r.width * r.height > 400; }).map((e) => R.idOf(e)); }, { ids: fresh, from: o.id, bar: o.kind === 'bar' });
+        if (roots.length || !swaps) return roots;
+        // Other words in the same boxes: the smallest part of the block that holds them all.
+        const after = await says(), changed = Object.keys(after).filter((id) => said[1][id] && after[id] !== said[1][id] && said[0][id] === said[1][id]).map(Number);
+        return page.evaluate(({ ids, from }) => { const R = window.__rotoRead, block = R.around(R.el(from)), es = ids.map((id) => R.el(id)).filter((e) => e && block.contains(e)); if (!es.length) return []; let p = es[0]; while (p !== block && !es.every((e) => p.contains(e))) p = p.parentElement; return [R.idOf(p)]; }, { ids: changed, from: o.id });
       };
+      mute = o.kind === 'plain' || o.kind === 'choice';
       await page.mouse.move(at[0], at[1], { steps: 3 });
-      let how = 'hover', roots = name === 'phone' ? [] : await come();
+      let how = 'hover', roots = phone || swaps ? [] : await come();
       if (!roots.length && o.how === 'click') { how = 'click'; if (name === 'phone') await page.touchscreen.tap(at[0], at[1]); else await page.mouse.click(at[0], at[1]); roots = await come(); }
       if (page.url().split('#')[0] !== home.split('#')[0]) throw new Error('led away');
       if (roots.length) {
-        const file = `${name}-${two(found.length + 1)}-${slug(o.label)}`;
+        const file = `${name}-${two(o.turn)}-${slug(o.label)}`;
         const trees = [];
         for (const id of roots.slice(0, 6)) trees.push(await page.evaluate((x) => { const e = window.__rotoRead.el(x), r = e.getBoundingClientRect(); return { at: [Math.round(r.x), Math.round(r.y)], nodes: window.__rotoRead.tree(e, { most: 500 }) }; }, id));
         const icons = await page.evaluate(() => window.__rotoRead.svgs());
@@ -157,14 +191,14 @@ async function states(open, name, { out, most, budgetMs, svgs, writeSvg }) {
         await page.keyboard.press('Escape');
         await page.waitForTimeout(500);
         const left = async () => { const now = new Set(await page.evaluate(() => window.__rotoRead.seen())); return roots.some((id) => now.has(id)); };
-        if (!/\|tab\|/.test(o.kin) && await left()) { const p = await spot(); if (p) { if (name === 'phone') await page.touchscreen.tap(p[0], p[1]); else await page.mouse.click(p[0], p[1]); } await page.waitForTimeout(600); if (await left()) throw new Error('stays open'); }
+        if (!/^(tab|choice)$/.test(o.kind) && await left()) { const p = await spot(); if (p) { if (name === 'phone') await page.touchscreen.tap(p[0], p[1]); else await page.mouse.click(p[0], p[1]); } await page.waitForTimeout(600); if (await left()) throw new Error('stays open'); }
       } else await page.waitForTimeout(300);
     } catch (e) {
       if (!/stays open/.test(e.message)) skipped.push(`${o.label} (${e.message.split('\n')[0].slice(0, 80)})`);
       await page.context().close().catch(() => {});
       page = await fresh();
       // Numbers are given anew on a new page: the same place in the list is the same thing.
-      const again = await page.evaluate(openers);
+      const again = await page.evaluate(openers, { phone });
       for (const x of todo.slice(i + 1)) { const m = again.find((y) => y.label === x.label && Math.abs(y.y - x.y) < 40) || again.find((y) => y.label === x.label); if (m) x.id = m.id; else x.id = -1; }
     }
   }
@@ -227,11 +261,11 @@ async function run(jobs, size, log) {
   return { failed, times };
 }
 
-async function collect(url, { out = 'spec', dir = 'public/assets', waitMs = 1500, hide = null, storageState = null, settleMs = 700, jobs: size = 3, only = null, most = 24, log = () => {} } = {}) {
+async function collect(url, { out = 'spec', dir = 'public/assets', waitMs = 1500, hide = null, storageState = null, settleMs = 700, jobs: size = 3, only = null, most = 26, log = () => {} } = {}) {
   for (const d of ['page', 'svg', 'states', 'src']) fs.mkdirSync(path.join(out, d), { recursive: true });
   const browser = await launch();
-  const seen = new Set(), at = (f) => path.join(out, f), write = (f, text) => fs.writeFileSync(at(f), text.endsWith('\n') ? text : `${text}\n`);
-  const open = (viewport) => openPage(browser, url, { viewport, waitMs, hide, storageState, beforeGoto: (p) => p.on('response', (r) => { if (/^(image|media|font)$/.test(r.request().resourceType()) && r.ok() && !/^(data|blob):/.test(r.url()) && !TRACKER.test(r.url())) seen.add(r.url()); }) });
+  const seen = new Set(), played = new Set(), at = (f) => path.join(out, f), write = (f, text) => fs.writeFileSync(at(f), text.endsWith('\n') ? text : `${text}\n`);
+  const open = (viewport) => openPage(browser, url, { viewport, waitMs, hide, storageState, beforeGoto: (p) => p.on('response', (r) => { if (isJson(r)) r.text().then((t) => { if (isLottie(t)) played.add(r.url()); }).catch(() => {}); if (/^(image|media|font)$/.test(r.request().resourceType()) && r.ok() && !/^(data|blob):/.test(r.url()) && !TRACKER.test(r.url())) seen.add(r.url()); }) });
   const known = new Map();
   const writeSvg = (s) => { if (!known.has(s.code)) { known.set(s.code, known.size + 1); fs.writeFileSync(at(`svg/${known.size}.svg`), s.code); } return known.get(s.code); };
   const got = { states: [], skipped: [] };
@@ -258,8 +292,9 @@ async function collect(url, { out = 'spec', dir = 'public/assets', waitMs = 1500
       const o = () => open('desktop');
       write('scroll.md', scenesTable(await scrollScenes(await o(), { open: o }), null, { limit: 80 }));
     },
-    'states desktop': async () => { const s = await states(open, 'desktop', { out, most, budgetMs: 100000, writeSvg }); got.states.push(...s.found); got.skipped.push(...s.skipped); },
-    'states phone': async () => { const s = await states(open, 'phone', { out, most: 8, budgetMs: 60000, writeSvg }); got.states.push(...s.found); got.skipped.push(...s.skipped); },
+    // Two halves at the same time: a long page has fifty things to press.
+    ...Object.fromEntries([0, 1].map((half) => [`states desktop ${half + 1}`, async () => { const s = await states(open, 'desktop', { out, most, budgetMs: 100000, writeSvg, part: [half, 2] }); got.states.push(...s.found); got.skipped.push(...s.skipped); }])),
+    'states phone': async () => { const s = await states(open, 'phone', { out, most: 12, budgetMs: 70000, writeSvg }); got.states.push(...s.found); got.skipped.push(...s.skipped); },
     visit: async () => { got.facts = await visit(open); },
     assets: async () => {
       got.assets = await collectAssets(openPage, browser, url, { dir, storageState, hide, loadedFontsOnly: true });
@@ -289,13 +324,18 @@ async function collect(url, { out = 'spec', dir = 'public/assets', waitMs = 1500
     // What only came up later, behind a click or at another width, is not in the page the assets were taken from.
     if (got.assets) {
       const have = new Set([...got.assets.images, ...got.assets.fonts, ...got.assets.videos].map((a) => a.url));
-      const base = (u) => u.split('?')[0], bases = new Set([...have].map(base));
-      const missing = [...seen].filter((u) => !have.has(u) && !bases.has(base(u)) && !/\/_next\/image/.test(u)).slice(0, 120);
+      // An image resizer has one address for all pictures and names the picture in its query.
+      const base = (u) => { const q = new URL(u); return q.searchParams.get('url') && /image/.test(q.pathname) ? `${q.pathname}?${q.searchParams.get('url')}` : u.split('?')[0]; }, wide = (u) => +(new URL(u).searchParams.get('w') || 0);
+      const bases = new Set([...have].filter((u) => /^http/.test(u)).map(base)), best = new Map();
+      for (const u of seen) if (!have.has(u) && !bases.has(base(u))) { const b = /[?&]w=\d/.test(u) ? base(u) : u; if (!best.has(b) || wide(u) > wide(best.get(b))) best.set(b, u); }
+      const scenes = new Set((got.assets.scenes || []).map((s) => s.url));
+      const icons = got.facts ? got.facts.icons.filter((u) => /^http/.test(u) && !have.has(u)) : [];
+      const missing = [...new Set([...icons, ...[...played].filter((u) => !scenes.has(u)), ...best.values()])].slice(0, 160);
       got.assets.later = [];
       const context = storageState ? await browser.newContext({ storageState }) : null; // signed in, the files are too
       await run([...missing.entries()].map(([i, u]) => [`later ${i}`, async () => {
         const f = await download(u, path.join(dir, 'later'), url, context && context.request);
-        if (f.bytes < 100 || /\.(bin|html?)$/.test(f.file)) fs.unlinkSync(f.file); else got.assets.later.push({ url: u, ...f });
+        if (f.bytes < 100 || /\.(bin|html?)$/.test(f.file)) fs.unlinkSync(f.file); else got.assets.later.push({ url: u, ...(icons.includes(u) ? { icon: true } : {}), ...f });
       }]), 6, () => {});
       write('assets.json', JSON.stringify(got.assets, null, 2));
     }
@@ -335,10 +375,10 @@ function describe(url, got, { failed, times }, seconds) {
   if (got.frames && got.frames.around) out.push('', '## Around the sections (outermost first)', '', ...writeOutline([['desktop', got.frames.around.filter(Boolean).map((n, i, a) => ({ ...n, parent: i ? a[i - 1].id : 0 }))]]));
   out.push('', '## Sections', '', 'Each file has every visible element: `tag.name x,y WxH [attributes] "text" {styles}`, from the top left corner of the section, then what tablet and phone change. A style that is not written is the default or the parent\'s. `shots/` has a picture of each at desktop and phone.', '', '| File | Name | Desktop y, height | Phone height | KB |', '|---|---|---|---|---|');
   for (const s of sections) out.push(`| ${s.file} | ${s.name.replace(/\|/g, '/')}${s.kind === 'section' ? '' : ' (outside)'} | ${s.at.desktop ? s.at.desktop.join(', ') : '–'} | ${s.at.phone ? s.at.phone[1] : '–'} | ${(s.bytes / 1024).toFixed(1)} |`);
-  out.push('', '## States behind a hover or a click', '', ...(got.states.length ? got.states.map((s) => `- ${s.file}: ${s.how} "${s.label}"`) : ['None found.']));
+  out.push('', '## States behind a hover or a click', '', ...(got.states.length ? [...got.states].sort((a, b) => a.file.localeCompare(b.file)).map((s) => `- ${s.file}: ${s.how} "${s.label}"`) : ['None found.']));
   if (got.skipped.length) out.push(`- Not opened: ${[...new Set(got.skipped)].slice(0, 20).join('; ')}`);
   out.push('', '## Other files', '', '- page/rules.css: hover, focus and pressed rules, keyframes in use', '- motion.md: motion values in the code; scroll.md: what the scroll drives', '- m-desktop.txt, m-tablet.txt, m-phone.txt: layout as `roto compare` reads it (give the file as the original); full-*.png: the whole page', '- svg/N.svg: inline icons, `use` resolved', '- assets.json: images, fonts and videos and where each is used');
-  if (assets) out.push('', '```', summary(assets), ...(assets.later && assets.later.length ? [`later   ${assets.later.length}: seen only in a state or at another width, in ${path.dirname(assets.later[0].file)}`] : []), '```');
+  if (assets) out.push('', '```', summary(assets), ...(assets.later && assets.later.length ? [`later   ${assets.later.length}: seen only in a state or at another width, and the page's icons, in ${path.dirname(assets.later[0].file)}`] : []), '```');
   if (code.length) out.push('', "The site's own code, for what is only there:", '', ...[...code].sort((a, b) => b.kb - a.kb).slice(0, 12).map((c) => `- ${c.file} (${c.kb} KB)`), ...(code.length > 12 ? [`- and ${code.length - 12} smaller`] : []));
   out.push('', `Collected in ${seconds} s (${Object.entries(times).map(([k, t]) => `${k} ${t}`).join(', ')}).`);
   return out.join('\n');

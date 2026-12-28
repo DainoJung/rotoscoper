@@ -141,13 +141,14 @@ async function collectAssets(openPage, browser, url, { viewport = 'desktop', sec
     beforeGoto: (p) => p.on('response', (r) => { if (isJson(r)) reading.push(r.text().then((t) => { if (isLottie(t)) requested.scene.add(r.url()); }).catch(() => {})); }).on('request', (r) => { if (/\.(m3u8|mpd)(\?|$)/i.test(r.url())) requested.playlist.add(r.url()); else if (/\.(lottie|riv|glb|gltf|splinecode)(\?|$)/i.test(r.url())) requested.scene.add(r.url()); else if (requested[r.resourceType()]) requested[r.resourceType()].add(r.url()); }),
   });
   await scrollPage(page);
+  if (loadedFontsOnly) await page.waitForTimeout(1500); // a player asks for its file once it is on the screen
   await Promise.all(reading);
   const inventory = await page.evaluate(imageInventory, { sectionSelector });
   const faces = await page.evaluate(fontFaces);
   const found = await page.evaluate(videoList);
   const videos = found.filter((v) => !v.url.startsWith('blob:'));
   // Signed in, the files are downloaded through the page's context so they carry its cookies; it closes after.
-  const context = page.context();
+  const context = page.context(), landed = page.url();
   const request = storageState ? context.request : null;
   if (!request) await context.close();
   try {
@@ -161,7 +162,9 @@ async function collectAssets(openPage, browser, url, { viewport = 'desktop', sec
       try { return await download(u, path.join(dir, kind), url, request); } catch (e) { failed.push(`${u}: ${e.message}`); return null; }
     };
 
-    const images = (await pool(inventory.images.filter((im) => !(im.natural && im.natural[0] <= 2 && im.natural[1] <= 2)), 6, async (im) => ({ ...im, ...(await fetchOne(im.url, 'images')) })))
+    // url(#shape) is a drawing inside the page, not a file.
+    const here = (u) => /#/.test(u) && [url, landed].some((p) => u.split('#')[0] === p.split('#')[0]);
+    const images = (await pool(inventory.images.filter((im) => !here(im.url) && !(im.natural && im.natural[0] <= 2 && im.natural[1] <= 2)), 6, async (im) => ({ ...im, ...(await fetchOne(im.url, 'images')) })))
       .filter((im) => im.file);
     // A stylesheet can name sixty faces where the page draws with three.
     const fontUrls = [...new Set([...(loadedFontsOnly && requested.font.size ? [] : faces.flatMap((f) => f.urls.slice(0, 1))), ...requested.font])];
@@ -196,4 +199,4 @@ function summary(manifest) {
   return lines.join('\n');
 }
 
-module.exports = { collectAssets, download, fontFaces, videoList, extFor, baseName, fileName, isLottie, summary };
+module.exports = { collectAssets, download, isJson, fontFaces, videoList, extFor, baseName, fileName, isLottie, summary };
