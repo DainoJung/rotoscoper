@@ -251,7 +251,7 @@ function report({ url, built, files, framerAppear, framerBundle, css, gsap, ix2,
   return md.join('\n');
 }
 
-async function extract(url, { maxScripts = 80, maxBytes = 6e6 } = {}) {
+async function extract(url, { maxScripts = 80, maxBytes = 6e6, onFile = () => {} } = {}) {
   const html = await fetchText(url);
   const abs = (u) => new URL(u, url).href;
   const tags = scriptTags(html);
@@ -261,7 +261,7 @@ async function extract(url, { maxScripts = 80, maxBytes = 6e6 } = {}) {
   const css = [...inline];
   for (const l of links) {
     if (/fonts\.googleapis|fontshare|use\.typekit/.test(l)) { skipped++; continue; }
-    try { css.push(await fetchText(abs(l))); } catch (_) { skipped++; }
+    try { css.push(await fetchText(abs(l))); onFile(abs(l), css[css.length - 1]); } catch (_) { skipped++; }
   }
   const js = tags.filter((t) => !t.src && t.type !== 'framer/appear' && t.type !== 'application/ld+json').map((t) => t.body);
   const queue = urls.filter((u) => !THIRD_PARTY.test(u));
@@ -274,6 +274,7 @@ async function extract(url, { maxScripts = 80, maxBytes = 6e6 } = {}) {
     try { body = await fetchText(u); } catch (_) { skipped++; continue; }
     if (body.length > maxBytes) { skipped++; continue; }
     js.push(body);
+    onFile(u, body);
     for (const m of body.matchAll(/(?:import\s*\(?\s*|from\s*)["'](\.{0,2}\/[^"']+\.m?js)["']/g)) {
       const next = new URL(m[1], u).href;
       if (!seen.has(next)) { seen.add(next); queue.push(next); }

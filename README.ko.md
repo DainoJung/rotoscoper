@@ -142,6 +142,7 @@ npx -y rotoscoper bench bench/sites.json --json results.json --image results.png
 
 | 명령어 | 설명 |
 |---|---|
+| `roto collect <url>` | 리빌드에 필요한 자료를 한 번에 수집: 세 너비의 섹션별 구조와 스타일, 열린 메뉴와 탭, 아이콘, 레이아웃, 모션, 스크롤, 에셋, 화면, 사이트 코드 |
 | `roto extract <url>` | 배포된 페이지에 담긴 모션 값: CSS, JS 스프링, GSAP, Framer, Webflow |
 | `roto measure <url>` | 각 섹션과 그 안의 블록: x, y, 크기, radius, 폰트 크기 |
 | `roto compare <original> <rebuild>` | 레이아웃 차이 표. 양쪽 모두 URL이나 저장해 둔 `measure` 결과를 받습니다. 여러 뷰포트(`--viewport desktop,tablet,phone`)를 한 번에 돌리고, 원본 측정 결과는 라운드 사이에 재사용합니다(다시 재려면 `--fresh`) |

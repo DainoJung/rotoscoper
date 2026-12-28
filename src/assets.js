@@ -133,7 +133,7 @@ async function pool(items, size, fn) {
   return out;
 }
 
-async function collectAssets(openPage, browser, url, { viewport = 'desktop', sectionSelector = 'body', dir = 'public/assets', storageState = null, hide = null } = {}) {
+async function collectAssets(openPage, browser, url, { viewport = 'desktop', sectionSelector = 'body', dir = 'public/assets', storageState = null, hide = null, loadedFontsOnly = false } = {}) {
   const requested = { font: new Set(), media: new Set(), playlist: new Set(), scene: new Set() };
   const reading = [];
   const page = await openPage(browser, url, {
@@ -163,7 +163,8 @@ async function collectAssets(openPage, browser, url, { viewport = 'desktop', sec
 
     const images = (await pool(inventory.images.filter((im) => !(im.natural && im.natural[0] <= 2 && im.natural[1] <= 2)), 6, async (im) => ({ ...im, ...(await fetchOne(im.url, 'images')) })))
       .filter((im) => im.file);
-    const fontUrls = [...new Set([...faces.flatMap((f) => f.urls.slice(0, 1)), ...requested.font])];
+    // A stylesheet can name sixty faces where the page draws with three.
+    const fontUrls = [...new Set([...(loadedFontsOnly && requested.font.size ? [] : faces.flatMap((f) => f.urls.slice(0, 1))), ...requested.font])];
     const fontFiles = new Map((await pool(fontUrls, 6, async (u) => [u, await fetchOne(u, 'fonts')])).filter(([, f]) => f));
     const fonts = fontUrls.filter((u) => fontFiles.has(u)).map((u) => {
       const face = faces.find((f) => f.urls.includes(u));
@@ -195,4 +196,4 @@ function summary(manifest) {
   return lines.join('\n');
 }
 
-module.exports = { collectAssets, fontFaces, videoList, extFor, baseName, fileName, isLottie, summary };
+module.exports = { collectAssets, download, fontFaces, videoList, extFor, baseName, fileName, isLottie, summary };

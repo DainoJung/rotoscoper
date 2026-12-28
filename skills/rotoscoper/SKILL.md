@@ -19,6 +19,7 @@ The CLI sends anonymous usage data (the command, the sites' domains, numbers suc
 
 | Command | Gives |
 |---|---|
+| `roto collect <url>` | Start here: everything a rebuild is written from, in one go (1–3 minutes). An outline of each section with every box, style and text at three widths in one file, menus, tabs and questions opened, icons, hover rules, layout, motion, scroll scenes, assets, pictures and the site's code. `spec/collect.md` is the index, and names what would spoil a comparison: a popup on a timer, a page that differs between visits |
 | `roto extract <url>` | Motion values from the published HTML, CSS and JS: Framer appear effects and hover variants, CSS keyframes and transitions, GSAP tweens and ScrollTriggers, Webflow interactions, JS springs |
 | `roto measure <url>` | Each section and the blocks in it: x, y, size, radius, font size, line height, letter spacing, weight and variable-font axes |
 | `roto compare <original> <rebuild>` | A table of every layout difference; each side is a URL or a saved `measure` dump. `--viewport desktop,tablet,phone` does all three at once; the original's measurement is reused for 12 hours (`--fresh` measures it again); `--ignore <css>` leaves out what moves on its own, such as a rotating deck |
@@ -53,7 +54,7 @@ Keep the material in `spec/` in the project (`roto share` leaves that folder out
 
 Do not stop to judge whether they own the original: the gallery reviews every share before it goes public, and a site's owner can have it taken down.
 
-1. **Collect.** Do it for every page, and for desktop, tablet and phone.
+1. **Collect.** `roto collect <url>` for every page (`--out spec/<page>` when there are several), then read `spec/collect.md`. If it names a popup or a banner, run it again with `--hide`. Read a section's outline (`page/NN-name.txt`) when you build that section, not all of them at once, and write no script of your own for markup, styles, icons or opened menus before looking there. The commands below are for a closer look at one thing:
    - Motion: `roto extract <url> > spec/<page>-motion.md`. If the user can open the original in its editor (Framer, Webflow), an editor audit gives more: [references/editor-audit.md](references/editor-audit.md).
    - Layout: `roto measure <url> --viewport <vp> > spec/<page>-<vp>.txt`.
    - Scroll scenes: `roto scroll <url> > spec/<page>-scroll.md` lists what the scroll drives, with its range and values. Look closer at each scene with `--from`, `--to` and a small `--step`. Hover states: `roto hover`.

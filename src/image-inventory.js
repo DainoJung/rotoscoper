@@ -98,6 +98,8 @@ async function imageInventory(opts = {}) {
       const href = e.getAttribute('href') || e.getAttribute('xlink:href');
       if (href) add(href, { ...base(), kind: 'svg-image', fit: 'svg', position: '', role: role(r, st, href, ''), natural: null });
     }
+    // A shape cut out of a colour: the picture is the mask.
+    for (const u of urlsIn(st.maskImage || st.webkitMaskImage || '')) add(u, { ...base(), kind: 'css-mask', fit: st.maskSize || st.webkitMaskSize, position: st.maskPosition || st.webkitMaskPosition, role: role(r, st, u, ''), natural: null });
     if (big) {
       const imgs = layers(st.backgroundImage), sizes = layers(st.backgroundSize), positions = layers(st.backgroundPosition);
       imgs.forEach((layer, i) => urlsIn(layer).forEach((u) => add(u, {
