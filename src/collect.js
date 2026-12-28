@@ -45,6 +45,9 @@ async function outlines(page, { out, settleMs, note }) {
     if (name === 'desktop') {
       frames.around = await page.evaluate((ids) => ids.map((id) => window.__rotoRead.tree(window.__rotoRead.el(id), { most: 1 })[0]), found.frame);
       rules = await page.evaluate(rulesNow, {});
+      // A stylesheet from another address is closed to the page, not to us.
+      const extra = (await Promise.all(rules.unread.map(async (u) => { try { const r = await page.context().request.get(u, { timeout: 15000 }); return r.ok() ? { u, text: await r.text() } : null; } catch (_) { return null; } }))).filter(Boolean);
+      if (extra.length) rules = { ...(await page.evaluate(rulesNow, { extra: extra.map((x) => x.text) })), unread: rules.unread.filter((u) => !extra.some((x) => x.u === u)) };
     }
     // Another width can bring its own markup for the same section: by its name, or, when as many went as came, by its turn.
     const gone = order.filter((o) => o.kind === 'section' && !found.parts.some((p) => p.id === o.id)), came = found.parts.filter((p) => p.kind === 'section' && !order.some((o) => o.id === p.id));

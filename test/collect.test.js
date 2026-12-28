@@ -65,3 +65,8 @@ test('the outline leaves out wrappers that do nothing and keeps the order of wha
   assert.match(lines[2], /"Hi" \{color:#ff0000\} \| phone: hidden/);
   assert.match(lines[1], /\(only phone\)/);
 });
+
+test('a deep page is written without the outline growing with every level', () => {
+  const nodes = Array.from({ length: 60 }, (_, i) => ({ id: i + 1, parent: i, tag: 'div', name: `n${i}`, box: [i, 0, 100, 50], style: { padding: '1px', font: '"A"' }, say: {} }));
+  assert.strictEqual(writeOutline([['desktop', nodes]]).length, 60);
+});

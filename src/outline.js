@@ -228,13 +228,14 @@ function writeOutline(readings, { fileOf = (s) => s } = {}) {
     return names.every((k) => { const a = by[k], b = at.get(one[0]).by[k]; return !a === !b && (!a || (a.box.every((v, i) => Math.abs(v - b.box[i]) < 1) && !Object.keys(sizeless(a.style)).filter((s) => !/^(font|color|flex|position|align-self|text-align|-webkit-font-smoothing|cursor)$/.test(s) || (s === 'position' && a.style.position !== 'relative')).length && !a.style.transition && !a.style.animation)); });
   };
   const passed = {}; // styles handed down by a wrapper that is left out
-  const shape = new Map();
+  const shape = new Map(), shapes = new Map(); // each shape has a number, so a deep tree does not write its insides out again at every level
   const shapeOf = (id) => {
     if (shape.has(id)) return shape.get(id);
     const { by } = at.get(id);
     const v = JSON.stringify([first(id).tag, names.map((k) => by[k] && [by[k].style, by[k].pseudo]), list(id).map(shapeOf)]);
-    shape.set(id, v);
-    return v;
+    if (!shapes.has(v)) shapes.set(v, shapes.size + 1);
+    shape.set(id, shapes.get(v));
+    return shape.get(id);
   };
   const words = (id) => { const f = first(id); return [...(f.text ? [JSON.stringify(f.text)] : []), ...(f.say.src ? [fileOf(f.say.src)] : []), ...(f.svg ? [`svg/${f.svg}`] : []), ...(f.say.alt ? [`alt=${JSON.stringify(f.say.alt)}`] : []), ...list(id).flatMap(words)]; };
   const count = (id) => 1 + list(id).reduce((n, c) => n + count(c), 0);
