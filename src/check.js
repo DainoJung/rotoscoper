@@ -612,4 +612,4 @@ function report(r, { limit = 40 } = {}) {
   return out.join('\n');
 }
 
-module.exports = { checkViewport, report, summaryLine, pairTexts, textDiff, hoverDiff, sameColor };
+module.exports = { coverNow, checkViewport, report, summaryLine, pairTexts, textDiff, hoverDiff, sameColor };

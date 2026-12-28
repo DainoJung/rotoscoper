@@ -142,6 +142,7 @@ What made the difference in practice:
 
 | Command | Description |
 |---|---|
+| `roto collect <url>` | Everything a rebuild is written from, in one go: an outline of each section at three widths, menus and tabs opened, icons, layout, motion, scroll, assets, pictures and the site's code |
 | `roto extract <url>` | Motion values the published page ships: CSS, JS springs, GSAP, Framer, Webflow |
 | `roto measure <url>` | Each section and the blocks in it: x, y, size, radius, font size |
 | `roto compare <original> <rebuild>` | A table of layout differences; each side is a URL or a saved `measure` dump. Several viewports (`--viewport desktop,tablet,phone`) run at once, and the original's measurement is reused between rounds (`--fresh` to measure again); `--ignore <css>` leaves out what moves on its own |

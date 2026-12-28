@@ -15,6 +15,7 @@ const { traceMotion, compareTraces } = require('./motion-trace.js');
 const { captureFrames, writeStrip } = require('./frame-strip.js');
 const { collectAssets, summary } = require('./assets.js');
 const { showcase, DEFAULT_STEPS } = require('./showcase.js');
+const { collect } = require('./collect.js');
 const { runBench, table } = require('./bench.js');
 const { renderBenchImage } = require('./bench-image.js');
 const { buildPack, upload, describe } = require('./share.js');
@@ -111,6 +112,26 @@ async function recordTrace(url, { viewport, labels: named, durationMs, storageSt
 }
 
 const COMMANDS = {
+  collect: {
+    usage: 'collect <url> [--out spec]',
+    summary: 'Everything a rebuild is written from, in one go: an outline of each section at three widths, menus and tabs opened, icons, layout, motion, scroll, assets, pictures and the site\'s code',
+    options: {
+      wait: BROWSER.wait, hide: BROWSER.hide, 'storage-state': BROWSER['storage-state'],
+      out: { type: 'string', short: 'o', default: 'spec', help: 'folder for what is collected; collect.md there is the index' },
+      dir: { type: 'string', default: 'public/assets', help: 'folder the images, fonts and videos go to' },
+      only: { type: 'string', help: 'some parts again, comma-separated: outline, states, scroll, visit, assets, measure, motion' },
+      jobs: { type: 'string', default: '3', help: 'parts to run at the same time' },
+    },
+    async run({ positionals, values }) {
+      need(positionals, 1, this.usage);
+      const { storageState, hide } = browserOptions(values);
+      const { index, stats, failed } = await collect(positionals[0], { out: values.out, dir: values.dir, waitMs: +values.wait, hide, storageState, jobs: +values.jobs, only: values.only ? values.only.split(',').map((s) => s.trim()) : null, log: (l) => process.stderr.write(`${l}\n`) });
+      const first = index.match(/## Look at first\n\n([\s\S]*?)\n\n##/);
+      console.log(`${stats.sections} sections, ${stats.states} states, outline ${stats.outline_kb} KB. Start with ${path.join(values.out, 'collect.md')}\n${first ? first[1] : ''}`);
+      if (failed.length) console.log(`Not collected:\n${failed.map((f) => `- ${f}`).join('\n')}`);
+      return { ...stats, local: { url: positionals[0] } };
+    },
+  },
   extract: {
     usage: 'extract <url>',
     summary: 'Read motion values from the published HTML, CSS and JS (no browser)',

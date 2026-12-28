@@ -142,6 +142,7 @@ npx -y rotoscoper bench bench/sites.json --json results.json --image results.png
 
 | 命令 | 说明 |
 |---|---|
+| `roto collect <url>` | 一次收集重建所需的全部资料：三种宽度下每个区块的结构与样式、展开的菜单和标签页、图标、布局、动效、滚动、资源、截图和网站代码 |
 | `roto extract <url>` | 已发布页面带有的动效参数：CSS、JS 弹簧、GSAP、Framer、Webflow |
 | `roto measure <url>` | 每个区块及其中的元素块：x、y、尺寸、圆角、字号 |
 | `roto compare <original> <rebuild>` | 布局差异表；两边都可以是 URL 或保存下来的 `measure` 结果。多个视口（`--viewport desktop,tablet,phone`）同时运行，原站的测量结果在各轮之间复用（用 `--fresh` 重新测量） |
