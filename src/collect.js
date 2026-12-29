@@ -22,7 +22,7 @@ const { collectAssets, download, isJson, isLottie, summary } = require('./assets
 const { coverNow } = require('./check.js');
 
 const WIDTHS = [['desktop', 1440, 900], ['tablet', 810, 1080], ['phone', 390, 844]];
-const TRACKER = /google-analytics|googletagmanager|doubleclick|facebook\.|bat\.bing|hotjar|segment\.|sentry|clarity\.ms|\/(?:collect|pixel|beacon)\b/i;
+const TRACKER = /google-analytics|googletagmanager|doubleclick|facebook\.|bat\.bing|hotjar|segment\.|sentry|clarity\.ms|\/pagead\/|\/adsct\b|\/(?:collect|pixel|beacon)\b/i;
 const slug = (s) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 36) || 'part';
 const two = (i) => String(i).padStart(2, '0');
 
@@ -118,7 +118,7 @@ function openers({ phone = false } = {}) {
 const elsewhere = (request, home) => request.headers().rsc === '1' && new URL(request.url()).pathname !== new URL(home).pathname;
 
 /** Opens what can be opened, one at a time, and keeps what came up. */
-async function states(open, name, { out, most, budgetMs, writeSvg, part = [0, 1] }) {
+async function states(open, name, { out, most, budgetMs, writeSvg, onMedia = () => {}, part = [0, 1] }) {
   const found = [], skipped = [], began = Date.now();
   const phone = name === 'phone';
   let mute = false;
@@ -180,6 +180,8 @@ async function states(open, name, { out, most, budgetMs, writeSvg, part = [0, 1]
         const file = `${name}-${two(o.turn)}-${slug(o.label)}`;
         const trees = [];
         for (const id of roots.slice(0, 6)) trees.push(await page.evaluate((x) => { const e = window.__rotoRead.el(x), r = e.getBoundingClientRect(); return { at: [Math.round(r.x), Math.round(r.y)], nodes: window.__rotoRead.tree(e, { most: 500 }) }; }, id));
+        // Pictures and videos in it, also those that wait to be played before they load.
+        for (const u of await page.evaluate((ids) => ids.flatMap((x) => { const e = window.__rotoRead.el(x); return [e, ...e.querySelectorAll('img, video')].flatMap((m) => (/^(img|video)$/.test(m.localName) ? [m.currentSrc || m.src, m.poster] : [])); }).filter((u) => /^http/.test(u || '')), roots)) onMedia(u);
         const icons = await page.evaluate(() => window.__rotoRead.svgs());
         const map = new Map(icons.map((s) => [s.n, writeSvg(s)]));
         for (const t of trees) renumber(t.nodes, map);
@@ -267,11 +269,25 @@ async function run(jobs, size, log) {
 async function collect(url, { out = 'spec', dir = 'public/assets', waitMs = 1500, hide = null, storageState = null, settleMs = 700, jobs: size = 3, only = null, most = 26, log = () => {} } = {}) {
   for (const d of ['page', 'svg', 'states', 'src']) fs.mkdirSync(path.join(out, d), { recursive: true });
   const browser = await launch();
-  const seen = new Set(), played = new Set(), at = (f) => path.join(out, f), write = (f, text) => fs.writeFileSync(at(f), text.endsWith('\n') ? text : `${text}\n`);
+  const seen = new Set(), shown = new Set(), played = new Set(), at = (f) => path.join(out, f), write = (f, text) => fs.writeFileSync(at(f), text.endsWith('\n') ? text : `${text}\n`);
   const open = (viewport) => openPage(browser, url, { viewport, waitMs, hide, storageState, beforeGoto: (p) => p.on('response', (r) => { if (isJson(r)) r.text().then((t) => { if (isLottie(t)) played.add(r.url()); }).catch(() => {}); if (/^(image|media|font)$/.test(r.request().resourceType()) && r.ok() && !/^(data|blob):/.test(r.url()) && !TRACKER.test(r.url())) seen.add(r.url()); }) });
+  // Some parts again: the rest stays as the last run left it. The index is written from both.
+  const old = readOld(at('parts.json'), url), again = Boolean(only && old);
   const known = new Map();
-  const writeSvg = (s) => { if (!known.has(s.code)) { known.set(s.code, known.size + 1); fs.writeFileSync(at(`svg/${known.size}.svg`), s.code); } return known.get(s.code); };
-  const got = { states: [], skipped: [] };
+  if (again) for (const f of fs.readdirSync(at('svg'))) if (/^\d+\.svg$/.test(f)) known.set(fs.readFileSync(at(`svg/${f}`), 'utf8'), parseInt(f, 10));
+  const writeSvg = (s) => { if (!known.has(s.code)) { const next = Math.max(0, ...known.values()) + 1; known.set(s.code, next); fs.writeFileSync(at(`svg/${next}.svg`), s.code); } return known.get(s.code); };
+  const got = again ? old.got : { states: [], skipped: [] };
+  if (again && fs.existsSync(at('assets.json'))) got.assets = JSON.parse(fs.readFileSync(at('assets.json'), 'utf8'));
+  // What the last run wrote for a part and this one did not write again is out of date.
+  const outdated = (was, now) => { for (const f of was) if (!now.includes(f)) fs.rmSync(at(f), { force: true }); };
+  const last = old ? { sections: old.sections, states: old.states } : { sections: [], states: [] };
+  const opened = async (part, viewport, how) => {
+    const s = await states(open, viewport, { out, writeSvg, onMedia: (u) => { if (!TRACKER.test(u)) shown.add(u); }, ...how }), files = (list) => list.flatMap((x) => [x.file, x.file.replace(/txt$/, 'jpg')]);
+    for (const k of ['states', 'skipped']) got[k] = got[k].filter((x) => x.part !== part);
+    got.states.push(...s.found.map((x) => ({ ...x, part })));
+    got.skipped.push(...s.skipped.map((what) => ({ what, part })));
+    outdated(files(last.states.filter((x) => x.part === part)), files(got.states));
+  };
   const all = {
     outline: async () => {
       const page = await open('desktop');
@@ -286,6 +302,8 @@ async function collect(url, { out = 'spec', dir = 'public/assets', waitMs = 1500
         for (const n of ['desktop', 'phone']) { const pic = r.pictures.get(`${o.id} ${n}`); if (pic) fs.writeFileSync(at(`shots/${file}-${n}.jpg`), pic); }
         return { name: o.name, kind: o.kind, file: `page/${file}.txt`, bytes: lines.join('\n').length, at: o.at };
       });
+      const files = (list) => list.flatMap((x) => [x.file, ...['desktop', 'phone'].map((n) => x.file.replace(/^page\/(.*)\.txt$/, `shots/$1-${n}.jpg`))]);
+      outdated(files(last.sections), files(got.sections));
       got.frames = r.frames;
       write('page/rules.css', `/* Hover, focus and pressed rules that fit an element of this page, and the keyframes in use. */\n${[...r.rules.states, ...r.rules.frames].join('\n')}`);
       got.widths = r.rules.widths;
@@ -296,11 +314,12 @@ async function collect(url, { out = 'spec', dir = 'public/assets', waitMs = 1500
       write('scroll.md', scenesTable(await scrollScenes(await o(), { open: o }), null, { limit: 80 }));
     },
     // Two halves at the same time: a long page has fifty things to press.
-    ...Object.fromEntries([0, 1].map((half) => [`states desktop ${half + 1}`, async () => { const s = await states(open, 'desktop', { out, most, budgetMs: 100000, writeSvg, part: [half, 2] }); got.states.push(...s.found); got.skipped.push(...s.skipped); }])),
-    'states phone': async () => { const s = await states(open, 'phone', { out, most: 12, budgetMs: 70000, writeSvg }); got.states.push(...s.found); got.skipped.push(...s.skipped); },
+    ...Object.fromEntries([0, 1].map((half) => [`states desktop ${half + 1}`, () => opened(`states desktop ${half + 1}`, 'desktop', { most, budgetMs: 100000, part: [half, 2] })])),
+    'states phone': () => opened('states phone', 'phone', { most: 12, budgetMs: 70000 }),
     visit: async () => { got.facts = await visit(open); },
     assets: async () => {
-      got.assets = await collectAssets(openPage, browser, url, { dir, storageState, hide, loadedFontsOnly: true });
+      const later = again && got.assets ? got.assets.later || [] : [];
+      got.assets = { ...(await collectAssets(openPage, browser, url, { dir, storageState, hide, loadedFontsOnly: true })), later };
     },
     ...Object.fromEntries(WIDTHS.map(([name]) => [`measure ${name}`, async () => {
       const page = await open(name);
@@ -324,20 +343,25 @@ async function collect(url, { out = 'spec', dir = 'public/assets', waitMs = 1500
   let result;
   try {
     result = await run(Object.entries(all).filter(([k]) => !only || only.some((o) => k.startsWith(o))), size, log);
+    if (again) result = { failed: [...old.failed.filter((f) => !(f.split(':')[0] in result.times)), ...result.failed], times: { ...old.times, ...result.times } };
     // What only came up later, behind a click or at another width, is not in the page the assets were taken from.
     if (got.assets) {
-      const have = new Set([...got.assets.images, ...got.assets.fonts, ...got.assets.videos].map((a) => a.url));
+      got.assets.later = (got.assets.later || []).filter((a) => fs.existsSync(a.file));
+      const have = new Set([...got.assets.images, ...got.assets.fonts, ...got.assets.videos, ...got.assets.later].map((a) => a.url));
       // An image resizer has one address for all pictures and names the picture in its query.
       const base = (u) => { const q = new URL(u); return q.searchParams.get('url') && /image/.test(q.pathname) ? `${q.pathname}?${q.searchParams.get('url')}` : u.split('?')[0]; }, wide = (u) => +(new URL(u).searchParams.get('w') || 0);
       const bases = new Set([...have].filter((u) => /^http/.test(u)).map(base)), best = new Map();
-      for (const u of seen) if (!have.has(u) && !bases.has(base(u))) { const b = /[?&]w=\d/.test(u) ? base(u) : u; if (!best.has(b) || wide(u) > wide(best.get(b))) best.set(b, u); }
+      for (const u of new Set([...shown, ...seen])) if (!have.has(u) && !bases.has(base(u))) { const b = /[?&]w=\d/.test(u) ? base(u) : u; if (!best.has(b) || wide(u) > wide(best.get(b))) best.set(b, u); }
       const scenes = new Set((got.assets.scenes || []).map((s) => s.url));
       const icons = got.facts ? got.facts.icons.filter((u) => /^http/.test(u) && !have.has(u)) : [];
-      const missing = [...new Set([...icons, ...[...played].filter((u) => !scenes.has(u)), ...best.values()])].slice(0, 160);
-      got.assets.later = [];
+      // What a state showed goes first, then what comes from where the page's own files are: the pixels of advertisers can be hundreds.
+      const hosts = new Set([url, ...have].filter((u) => /^http/.test(u)).map((u) => new URL(u).host)), rank = (u) => (shown.has(u) ? 0 : hosts.has(new URL(u).host) ? 1 : 2);
+      const wanted = [...new Set([...icons, ...[...played].filter((u) => !scenes.has(u)), ...[...best.values()].sort((a, b) => rank(a) - rank(b))])], missing = wanted.slice(0, 160);
+      got.assets.laterLeft = wanted.slice(160).filter((u) => rank(u) < 2);
       const context = storageState ? await browser.newContext({ storageState }) : null; // signed in, the files are too
       await run([...missing.entries()].map(([i, u]) => [`later ${i}`, async () => {
-        const f = await download(u, path.join(dir, 'later'), url, context && context.request);
+        const f = await download(u, path.join(dir, 'later'), url, context && context.request).catch((e) => { if (rank(u) < 2) got.assets.laterLeft.push(`${u} (${String(e.message).split('\n')[0].slice(0, 80)})`); });
+        if (!f) return;
         if (f.bytes < 100 || /\.(bin|html?)$/.test(f.file)) fs.unlinkSync(f.file); else got.assets.later.push({ url: u, ...(icons.includes(u) ? { icon: true } : {}), ...f });
       }]), 6, () => {});
       write('assets.json', JSON.stringify(got.assets, null, 2));
@@ -347,10 +371,20 @@ async function collect(url, { out = 'spec', dir = 'public/assets', waitMs = 1500
   }
   const index = describe(url, got, result, Math.round((Date.now() - began) / 1000));
   write('collect.md', index);
+  const { assets, motion, ...kept } = got;
+  write('parts.json', JSON.stringify({ url, got: kept, times: result.times, failed: result.failed }));
   const { facts, sections = [] } = got;
   const stats = { sections: sections.filter((s) => s.kind === 'section').length, states: got.states.length, outline_kb: Math.round(sections.reduce((n, s) => n + s.bytes, 0) / 1024), elements: facts ? facts.elements : null, canvases: facts ? facts.canvases.length : null, page_height: facts ? facts.height : null, scenes: got.assets && got.assets.scenes ? got.assets.scenes.length : 0, failed: result.failed.length };
   write('collect.json', JSON.stringify({ url, at: new Date().toISOString(), stats, times: result.times, failed: result.failed, warnings: warningsOf(got) }, null, 2));
   return { index, stats, failed: result.failed };
+}
+
+// What the last run in this folder found, if it was of the same page.
+function readOld(file, url) {
+  try {
+    const { got, times, failed, url: was } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return was === url ? { got, times, failed, sections: got.sections || [], states: [...got.states] } : null;
+  } catch (_) { return null; }
 }
 
 function warningsOf({ facts, assets, unread }) {
@@ -379,9 +413,9 @@ function describe(url, got, { failed, times }, seconds) {
   out.push('', '## Sections', '', 'Each file has every visible element: `tag.name x,y WxH [attributes] "text" {styles}`, from the top left corner of the section, then what tablet and phone change. A style that is not written is the default or the parent\'s. `shots/` has a picture of each at desktop and phone.', '', '| File | Name | Desktop y, height | Phone height | KB |', '|---|---|---|---|---|');
   for (const s of sections) out.push(`| ${s.file} | ${s.name.replace(/\|/g, '/')}${s.kind === 'section' ? '' : ' (outside)'} | ${s.at.desktop ? s.at.desktop.join(', ') : '–'} | ${s.at.phone ? s.at.phone[1] : '–'} | ${(s.bytes / 1024).toFixed(1)} |`);
   out.push('', '## States behind a hover or a click', '', ...(got.states.length ? [...got.states].sort((a, b) => a.file.localeCompare(b.file)).map((s) => `- ${s.file}: ${s.how} "${s.label}"`) : ['None found.']));
-  if (got.skipped.length) out.push(`- Not opened: ${[...new Set(got.skipped)].slice(0, 20).join('; ')}`);
+  if (got.skipped.length) out.push(`- Not opened: ${[...new Set(got.skipped.map((x) => x.what))].slice(0, 20).join('; ')}`);
   out.push('', '## Other files', '', '- page/rules.css: hover, focus and pressed rules, keyframes in use', '- motion.md: motion values in the code; scroll.md: what the scroll drives', '- m-desktop.txt, m-tablet.txt, m-phone.txt: layout as `roto compare` reads it (give the file as the original); full-*.png: the whole page', '- svg/N.svg: inline icons, `use` resolved', '- assets.json: images, fonts and videos and where each is used');
-  if (assets) out.push('', '```', summary(assets), ...(assets.later && assets.later.length ? [`later   ${assets.later.length}: seen only in a state or at another width, and the page's icons, in ${path.dirname(assets.later[0].file)}`] : []), '```');
+  if (assets) out.push('', '```', summary(assets), ...(assets.later && assets.later.length ? [`later   ${assets.later.length}: seen only in a state or at another width, and the page's icons, in ${path.dirname(assets.later[0].file)}`] : []), '```', ...(assets.laterLeft && assets.laterLeft.length ? [`Not downloaded: ${assets.laterLeft.slice(0, 12).join('; ')}${assets.laterLeft.length > 12 ? `; and ${assets.laterLeft.length - 12} more` : ''}`] : []));
   if (code.length) out.push('', "The site's own code, for what is only there:", '', ...[...code].sort((a, b) => b.kb - a.kb).slice(0, 12).map((c) => `- ${c.file} (${c.kb} KB)`), ...(code.length > 12 ? [`- and ${code.length - 12} smaller`] : []));
   out.push('', `Collected in ${seconds} s (${Object.entries(times).map(([k, t]) => `${k} ${t}`).join(', ')}).`);
   return out.join('\n');

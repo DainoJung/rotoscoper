@@ -138,6 +138,19 @@ function installReader() {
     if (/hidden|clip/.test(s.overflowX + s.overflowY) && (r.width < 2 || r.height < 2) && s.display !== 'inline') return false;
     return true;
   };
+  // The words, pictures and videos inside an element, in order.
+  const holds = (e) => {
+    const out = [];
+    const walk = (x) => {
+      if (SKIP.test(x.tagName) || x.localName === 'svg' || getComputedStyle(x).display === 'none') return;
+      if (/^(img|video)$/.test(x.localName)) { const src = x.currentSrc || x.src; if (src && !/^(data|blob):/.test(src)) out.push(src.split('?')[0].slice(-90)); return; }
+      const own = [...x.childNodes].filter((c) => c.nodeType === 3).map((c) => c.nodeValue).join(' ').replace(/\s+/g, ' ').trim();
+      if (own) out.push(JSON.stringify(own.slice(0, 400)));
+      for (const c of kidsOf(x)) walk(c);
+    };
+    walk(e);
+    return out.slice(0, 12);
+  };
   window.__rotoRead = {
     idOf, el: (id) => byId.get(id), kidsOf, shows, SKIP, hex,
     svgs: () => [...svgs.values()],
@@ -147,7 +160,12 @@ function installReader() {
       const walk = (e, parent, up) => {
         if (SKIP.test(e.tagName) || out.length >= most) return;
         const s = getComputedStyle(e), r = e.getBoundingClientRect();
-        if (e !== root && !shows(e, s, r)) return;
+        if (e !== root && !shows(e, s, r)) {
+          // See-through until a hover or a script shows it: its words and pictures are there to be known.
+          const by = r.width > 1 && s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity < 0.01 && out.find((x) => x.id === parent), held = by ? holds(e) : [];
+          if (held.length) by.unseen = [...(by.unseen || []), ...held];
+          return;
+        }
         if (s.display === 'contents') { for (const c of kidsOf(e)) walk(c, parent, s); return; }
         const node = { id: idOf(e), parent, tag: e.localName, box: [r.x - at.x, r.y - at.y, r.width, r.height].map((v) => Math.round(v * 10) / 10), style: styles(e, s, e === root ? null : up) };
         const cls = typeof e.className === 'string' ? e.className.trim().split(/\s+/).filter(Boolean) : [];
@@ -267,7 +285,7 @@ function writeOutline(readings, { fileOf = (s) => s } = {}) {
   // A wrapper around one thing of its own size, with no style of its own, says nothing.
   const idle = (id) => {
     const { by } = at.get(id), one = list(id);
-    if (one.length !== 1 || first(id).text || first(id).pseudo || /^(a|button|ul|li|nav|header|footer|section|main|form|label|figure|h\d|p|picture)$/.test(first(id).tag)) return false;
+    if (one.length !== 1 || first(id).text || first(id).unseen || first(id).pseudo || /^(a|button|ul|li|nav|header|footer|section|main|form|label|figure|h\d|p|picture)$/.test(first(id).tag)) return false;
     return names.every((k) => { const a = by[k], b = at.get(one[0]).by[k]; return !a === !b && (!a || (a.box.every((v, i) => Math.abs(v - b.box[i]) < 1) && !Object.keys(sizeless(a.style)).filter((s) => !/^(font|color|flex|position|align-self|text-align|-webkit-font-smoothing|cursor)$/.test(s) || (s === 'position' && a.style.position !== 'relative')).length && !a.style.transition && !a.style.animation)); });
   };
   const passed = {}; // styles handed down by a wrapper that is left out
@@ -280,7 +298,8 @@ function writeOutline(readings, { fileOf = (s) => s } = {}) {
     shape.set(id, shapes.get(v));
     return shape.get(id);
   };
-  const words = (id) => { const f = first(id); return [...(f.text ? [JSON.stringify(f.text)] : []), ...(f.say.src ? [fileOf(f.say.src)] : []), ...(f.svg ? [`svg/${f.svg}`] : []), ...(f.say.alt ? [`alt=${JSON.stringify(f.say.alt)}`] : []), ...list(id).flatMap(words)]; };
+  const unseenOf = (node) => (node.unseen ? [`unseen (opacity 0): ${node.unseen.join(' ')}`] : []);
+  const words = (id) => { const f = first(id); return [...(f.text ? [JSON.stringify(f.text)] : []), ...(f.say.src ? [fileOf(f.say.src)] : []), ...(f.svg ? [`svg/${f.svg}`] : []), ...(f.say.alt ? [`alt=${JSON.stringify(f.say.alt)}`] : []), ...unseenOf(f), ...list(id).flatMap(words)]; };
   const count = (id) => 1 + list(id).reduce((n, c) => n + count(c), 0);
   const lines = [];
   const sayOf = (say) => Object.entries(say).map(([k, v]) => (k === 'src' ? fileOf(v) : `${k}=${JSON.stringify(v)}`)).join(' ');
@@ -307,10 +326,11 @@ function writeOutline(readings, { fileOf = (s) => s } = {}) {
       line += ` | ${k}: ${parts.join(' ')}`;
     }
     lines.push(line);
+    for (const u of unseenOf(node)) lines.push(`${pad}  ${u}`);
     for (const [w, p] of Object.entries(node.pseudo || {})) lines.push(`${pad}  ${w} {${css(p)}}`);
     let last = null;
     // Ninety dots of a pattern: a few in full, then the places of the rest.
-    const all = list(id), bare = (c) => { const f = first(c); return !list(c).length && !f.text && !f.svg && !f.say.src ? `${f.tag} ${f.name} ${Object.keys(f.pseudo || {})}` : ''; };
+    const all = list(id), bare = (c) => { const f = first(c); return !list(c).length && !f.text && !f.unseen && !f.svg && !f.say.src ? `${f.tag} ${f.name} ${Object.keys(f.pseudo || {})}` : ''; };
     const many = new Set();
     for (let i = 0; i < all.length;) { let j = i + 1; const b = bare(all[i]); while (b && j < all.length && bare(all[j]) === b) j++; if (j - i > 8) for (let k = i + 3; k < j; k++) many.add(all[k]); i = j; }
     for (const [i, c] of all.entries()) {
