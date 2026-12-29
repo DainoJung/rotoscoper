@@ -110,3 +110,29 @@ test('collect opens what says nothing about itself, sends nothing, and keeps the
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Cards that change page by script: with a real navigation, and as a Next.js app does it (the other page's parts first).
+const CARDS = `<!doctype html><title>Cards</title><body style="margin:0;font:16px sans-serif"><main><section style="padding:40px;height:600px"><h2>Cards</h2>
+<button id="a" style="display:block;margin:20px">Real card</button><button id="b" style="display:block;margin:20px" class="n">Soft card</button><button id="c" aria-haspopup="dialog" style="display:block;margin:20px">Open box</button>
+<div id="box" role="dialog" style="display:none;position:fixed;left:400px;top:200px;width:300px;height:200px;background:#eee">Box words</div></section></main>
+<script>a.onclick=()=>{location.href='/away'};b.onclick=()=>fetch('/soft?_rsc=1',{headers:{RSC:'1'}}).then(()=>{document.body.innerHTML='<p>Other page</p>';history.pushState({},'','/soft')}).catch(()=>{location.href='/soft'});c.onclick=()=>{box.style.display='block'};addEventListener('keydown',(e)=>{if(e.key==='Escape')box.style.display='none'})</script>`;
+
+test('collect stays on the page when a button leads away, and opens the next one there', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roto-stays-'));
+  const asked = [];
+  const server = http.createServer((q, r) => { asked.push(q.url); r.writeHead(200, { 'content-type': 'text/html' }).end(q.url === '/' ? CARDS : '<p>Other page</p>'); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const out = path.join(dir, 'spec');
+    await collect(`http://127.0.0.1:${server.address().port}/`, { out, dir: path.join(dir, 'assets'), waitMs: 100, settleMs: 50, only: ['states'] });
+    const said = fs.readdirSync(path.join(out, 'states')).filter((f) => f.endsWith('.txt')).map((f) => fs.readFileSync(path.join(out, 'states', f), 'utf8')).join('\n=====\n');
+    assert.match(said, /click "Open box"[\s\S]*"Box words"/);
+    assert.ok(!/Other page/.test(said), said);
+    assert.doesNotMatch(fs.readFileSync(path.join(out, 'collect.md'), 'utf8'), /led away|TypeError/);
+    assert.deepStrictEqual(asked.filter((u) => /away|soft/.test(u)), []);
+    assert.ok(asked.filter((u) => u === '/').length <= 3, `opened anew: ${asked}`); // one page for each of the three parts
+  } finally {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

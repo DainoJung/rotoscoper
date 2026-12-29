@@ -114,6 +114,9 @@ function openers({ phone = false } = {}) {
   return out.sort((a, b) => (b.kind === 'menu') - (a.kind === 'menu'));
 }
 
+// A Next.js app changes pages without a navigation: it asks for the other page's parts. Refused, it tries a real navigation, which is refused too.
+const elsewhere = (request, home) => request.headers().rsc === '1' && new URL(request.url()).pathname !== new URL(home).pathname;
+
 /** Opens what can be opened, one at a time, and keeps what came up. */
 async function states(open, name, { out, most, budgetMs, writeSvg, part = [0, 1] }) {
   const found = [], skipped = [], began = Date.now();
@@ -123,8 +126,8 @@ async function states(open, name, { out, most, budgetMs, writeSvg, part = [0, 1]
     mute = false;
     const page = await open(name);
     const home = page.url();
-    // Nothing clicked may lead away, and a button that says nothing about itself may not send anything either.
-    await page.route('**/*', (r) => (mute && !/^(GET|HEAD|OPTIONS)$/.test(r.request().method()) ? r.abort() : r.request().isNavigationRequest() && r.request().frame() === page.mainFrame() && r.request().url().split('#')[0] !== home.split('#')[0] ? r.abort() : r.fallback()));
+    // Nothing clicked may lead away (an answer of "no content" leaves the page as it is; a refusal would show the browser's error page), and a button that says nothing about itself may not send anything either.
+    await page.route('**/*', (r) => (mute && !/^(GET|HEAD|OPTIONS)$/.test(r.request().method()) ? r.abort() : r.request().isNavigationRequest() && r.request().frame() === page.mainFrame() && r.request().url().split('#')[0] !== home.split('#')[0] ? r.fulfill({ status: 204 }) : elsewhere(r.request(), home) ? r.abort() : r.fallback()));
     await scrollPage(page, { step: 900, waitMs: 120 });
     await page.evaluate(installReader);
     return page;
