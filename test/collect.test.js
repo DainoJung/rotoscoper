@@ -136,3 +136,39 @@ test('collect stays on the page when a button leads away, and opens the next one
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+const PARTS = `<!doctype html><title>Parts</title><style>*{margin:0} section{height:700px;padding:40px} .tip{opacity:0} .card:hover .tip{opacity:1} [hidden]{display:none}</style>
+<main><section id="a"><h2>Cards</h2><div class="card" style="width:300px;height:200px"><img src="/one.png" width="80" height="80"><div class="tip"><h3>Hidden name</h3><p>Hidden story</p><video src="/tip.mp4" preload="none"></video></div></div></section><script>for(let i=0;i<200;i++)new Image().src=location.origin.replace('127.0.0.1','localhost')+'/pixel.png?n='+i</script>
+<section id="b"><h2>Films</h2><svg width="20" height="20" viewBox="0 0 20 20"><path d="M0 1h1"/></svg><button aria-haspopup="dialog" onclick="film.hidden=false;const v=document.createElement('video');v.preload='none';v.width=200;v.height=100;v.src='/film.mp4';film.append(v)">Open film</button>
+<div id="film" hidden role="dialog" style="position:fixed;left:400px;top:100px;width:400px;height:300px;background:#eee"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M0 2h2"/></svg><p>Film words</p></div></section></main>`;
+
+test('collect again with --only keeps the other parts, and downloads what a state shows', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roto-parts-'));
+  const png = Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), Buffer.alloc(200)]);
+  const server = http.createServer((q, r) => (q.url === '/' ? r.writeHead(200, { 'content-type': 'text/html' }).end(PARTS) : /mp4|png/.test(q.url) ? r.writeHead(200, { 'content-type': /mp4/.test(q.url) ? 'video/mp4' : 'image/png' }).end(png) : r.writeHead(404).end()));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const out = path.join(dir, 'spec'), url = `http://127.0.0.1:${server.address().port}/`, opts = { out, dir: path.join(dir, 'assets'), waitMs: 100, settleMs: 50 };
+    const read = (f) => fs.readFileSync(path.join(out, f), 'utf8'), table = () => read('collect.md').split('\n').filter((l) => /^\| page\//.test(l));
+    await collect(url, { ...opts, only: ['outline', 'assets'] });
+    const rows = table(), icon = read('svg/1.svg'), page = fs.readdirSync(path.join(out, 'page')).filter((f) => f.endsWith('.txt')).map((f) => read(`page/${f}`)).join('\n');
+    assert.strictEqual(rows.length, 2);
+    assert.match(page, /unseen \(opacity 0\): "Hidden name" "Hidden story" \S*tip\.mp4/);
+    fs.writeFileSync(path.join(out, 'states', 'mine.txt'), 'a note of my own');
+    const { stats } = await collect(url, { ...opts, only: ['states'] });
+    assert.deepStrictEqual(table(), rows);
+    assert.strictEqual(stats.sections, 2);
+    assert.strictEqual(read('svg/1.svg'), icon);
+    assert.match(read('collect.md'), /states\/desktop-01-open-film\.txt/);
+    const assets = () => JSON.parse(read('assets.json'));
+    assert.ok(assets().later.some((a) => /film\.mp4$/.test(a.url) && fs.existsSync(a.file)), read('assets.json'));
+    // The other way round: the states stay, and so does what they brought.
+    await collect(url, { ...opts, only: ['outline', 'assets'] });
+    assert.match(read('collect.md'), /states\/desktop-01-open-film\.txt/);
+    assert.ok(assets().later.some((a) => /film\.mp4$/.test(a.url)));
+    assert.ok(fs.existsSync(path.join(out, 'states', 'mine.txt')));
+  } finally {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
