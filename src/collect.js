@@ -252,13 +252,19 @@ async function visit(open) {
   return { ...first, videos: later.videos, canvases: later.canvases, layers: [...new Set([...first.layers, ...later.layers])], covers, differs, heights: [first.height, second.height] };
 }
 
-async function run(jobs, size, log) {
+const JOB_MS = 300000;
+
+// One part that never ends must not keep the others: it is given up and named as failed.
+async function run(jobs, size, log, limit = JOB_MS) {
   const failed = [], times = {};
   let next = 0;
   await Promise.all(Array.from({ length: size }, async () => {
     while (next < jobs.length) {
       const [name, job] = jobs[next++], began = Date.now();
-      try { await job(); } catch (e) { failed.push(`${name}: ${String(e.message).split('\n')[0].slice(0, 200)}`); }
+      let timer;
+      const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`gave up after ${limit / 1000} s`)), limit); });
+      try { await Promise.race([job(), late]); } catch (e) { failed.push(`${name}: ${String(e.message).split('\n')[0].slice(0, 200)}`); }
+      clearTimeout(timer);
       times[name] = Math.round((Date.now() - began) / 100) / 10;
       log(`${name} ${times[name]} s`);
     }
@@ -421,4 +427,4 @@ function describe(url, got, { failed, times }, seconds) {
   return out.join('\n');
 }
 
-module.exports = { collect };
+module.exports = { collect, run };
