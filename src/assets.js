@@ -87,6 +87,8 @@ function videoList() {
   }).filter((v) => v.url);
 }
 
+const DOWNLOAD_MS = 120000;
+
 // `request`, when given, is the page's own request context: it sends the sign-in cookies with each download.
 async function download(url, dir, referer, request = null) {
   if (url.startsWith('data:')) {
@@ -97,11 +99,11 @@ async function download(url, dir, referer, request = null) {
   }
   const headers = { 'User-Agent': 'Mozilla/5.0 rotoscoper', Referer: referer, Accept: '*/*' };
   if (request) {
-    const res = await request.get(url, { headers });
+    const res = await request.get(url, { headers, timeout: DOWNLOAD_MS });
     if (!res.ok()) throw new Error(`HTTP ${res.status()}`);
     return save(await res.body(), fileName(url, extFor(res.headers()['content-type'], url)), dir);
   }
-  const res = await fetch(url, { headers });
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(DOWNLOAD_MS) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body = Buffer.from(await res.arrayBuffer());
   return save(body, fileName(url, extFor(res.headers.get('content-type'), url)), dir);
@@ -142,7 +144,8 @@ async function collectAssets(openPage, browser, url, { viewport = 'desktop', sec
   });
   await scrollPage(page);
   if (loadedFontsOnly) await page.waitForTimeout(1500); // a player asks for its file once it is on the screen
-  await Promise.all(reading);
+  // A response the site keeps open never ends: what has arrived by now is enough.
+  await Promise.race([Promise.all(reading), page.waitForTimeout(5000)]);
   const inventory = await page.evaluate(imageInventory, { sectionSelector });
   const faces = await page.evaluate(fontFaces);
   const found = await page.evaluate(videoList);

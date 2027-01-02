@@ -9,7 +9,8 @@ const path = require('path');
 const http = require('http');
 const { spawn } = require('child_process');
 const { launch, openPage } = require('../src/browser.js');
-const { isLottie } = require('../src/assets.js');
+const { isLottie, collectAssets } = require('../src/assets.js');
+const { run } = require('../src/collect.js');
 
 const serve = async (pages) => {
   const server = http.createServer((req, res) => { const p = pages[req.url.split('?')[0]]; res.writeHead(p ? 200 : 404, { 'content-type': /^\s*\{/.test(p) ? 'application/json' : 'text/html; charset=utf-8' }).end(p || ''); });
@@ -117,4 +118,32 @@ test('a section is shot whole on a page that loses height as it scrolls, without
   } finally {
     await browser.close();
   }
+});
+
+test('a response the site never ends does not hold up the assets', async () => {
+  const browser = await launch();
+  const server = http.createServer((req, res) => {
+    if (req.url === '/live.json') { res.writeHead(200, { 'content-type': 'application/json' }); res.write('{"a":'); return; }
+    res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><p>Hi</p><script>fetch("/live.json")</script>');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roto-'));
+  try {
+    const got = collectAssets(openPage, browser, `http://127.0.0.1:${server.address().port}/`, { dir });
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('still waiting')), 30000); });
+    assert.deepStrictEqual((await Promise.race([got, late])).images, []);
+    clearTimeout(timer);
+  } finally {
+    await browser.close();
+    server.closeAllConnections();
+    server.close();
+    fs.rmSync(dir, { recursive: true });
+  }
+});
+
+test('a part of collect that never ends is given up and named', async () => {
+  const { failed, times } = await run([['stuck', () => new Promise(() => {})], ['next', async () => {}]], 1, () => {}, 50);
+  assert.match(failed.join(), /^stuck: gave up after 0.05 s$/);
+  assert.ok('next' in times);
 });
