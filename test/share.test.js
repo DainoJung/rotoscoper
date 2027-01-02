@@ -338,3 +338,37 @@ test('files the page asks for only later are in the live copy when it serves the
     server.close();
   }
 });
+
+test('with pages, every page the rebuild links to is in the live copy, and outside links, files and dead ends are not', async () => {
+  const dir = tmp();
+  const pages = {
+    '/': '<title>home</title><section data-roto-kind="hero" style="height:400px"><a href="/about/">About</a> <a href="/docs/">Docs</a> <a href="#top">top</a> <a href="#">inert</a> <a href="https://example.com/x">out</a> <a href="/brochure.pdf">pdf</a> <a href="/gone/">gone</a></section>',
+    '/about/': '<title>about</title><base href="/about/"><link rel="stylesheet" href="/about.css"><a href="/">home</a> <a href="#">stays</a> <a href="/docs/deep/">deep</a>',
+    '/docs/': '<title>docs</title><img src="/docs.svg">',
+    '/docs/deep/': '<title>deep</title><a href="/about/">about</a>',
+  };
+  write(dir, 'index.html', pages['/']);
+  const server = http.createServer((req, res) => {
+    const p = req.url.split('?')[0];
+    if (pages[p]) return res.writeHead(200, { 'content-type': 'text/html' }).end(pages[p]);
+    if (p === '/about.css') return res.writeHead(200, { 'content-type': 'text/css' }).end('a{color:red}');
+    if (p === '/docs.svg') return res.writeHead(200, { 'content-type': 'image/svg+xml' }).end('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    res.writeHead(404).end();
+  });
+  await new Promise((r) => server.listen(0, r));
+  try {
+    const rebuild = `http://localhost:${server.address().port}/`;
+    const m = await buildPack({ dir, original: 'https://example.com/', rebuild, out: path.join(tmp(), 'pack'), settleMs: 50, lookup: false, shrink: false, pages: true });
+    assert.deepStrictEqual(m.site.pages, ['/', '/about/', '/docs/', '/docs/deep/']);
+    const paths = m.site.files.map((f) => f.path);
+    for (const p of ['/', '/about/', '/docs/', '/docs/deep/', '/about.css', '/docs.svg']) assert.ok(paths.includes(p), `${p} missing: ${paths.join(' ')}`);
+    assert.ok(!paths.some((p) => /gone|pdf/.test(p)), paths.join(' '));
+    assert.strictEqual(m.site.entry, '/');
+    assert.strictEqual(m.title, 'home');
+    const single = await buildPack({ dir, original: 'https://example.com/', rebuild, out: path.join(tmp(), 'pack'), settleMs: 50, lookup: false, shrink: false });
+    assert.strictEqual(single.site.pages, undefined);
+    assert.ok(!single.site.files.some((f) => f.path === '/about/'));
+  } finally {
+    server.close();
+  }
+});

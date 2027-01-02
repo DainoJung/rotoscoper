@@ -509,6 +509,7 @@ const COMMANDS = {
       yes: { type: 'boolean', help: 'does nothing now: `roto sharing on` is the yes. Kept for older copies of the skill' },
       'full-media': { type: 'boolean', help: 'keep the pictures and videos of the live copy at full size; otherwise those larger than the page shows them are cut to size (never in the code)' },
       'no-upload': { type: 'boolean', help: 'make the pack and stop' },
+      pages: { type: 'boolean', help: "a rebuild of several pages: follow the rebuild's own links and put every page they reach in the live copy, so it can be browsed like the site (sections still come from --rebuild)" },
     },
     async run({ positionals, values }) {
       need(positionals, 1, this.usage);
@@ -529,7 +530,7 @@ const COMMANDS = {
       }
       const manifest = await buildPack({
         dir: positionals[0], original: values.url, rebuild: values.rebuild, out: values.out,
-        viewport: values.viewport, sectionSelector: values.sections || null, version: require('../package.json').version, category: values.category || null, shrink: !values['full-media'],
+        viewport: values.viewport, sectionSelector: values.sections || null, version: require('../package.json').version, category: values.category || null, shrink: !values['full-media'], pages: !!values.pages,
       });
       process.stderr.write(`${describe(values.out, manifest)}\n`);
       const base = { domains: [domainOf(values.url)].filter(Boolean), sections: manifest.sections.length, sharing: answer };
