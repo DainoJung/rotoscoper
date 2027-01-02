@@ -25,7 +25,7 @@ Terms: ${TERMS}
 const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.nuxt', '.output', '.svelte-kit', '.vercel', '.netlify', '.turbo', '.cache', '.parcel-cache', 'dist', 'build', 'out', 'coverage', '.roto-share', '.roto', '.claude', '.idea', '.vscode']);
 const SECRET = [/^\.env(\..*)?$/, /\.(pem|key|p12|pfx|keystore|jks)$/i, /^id_(rsa|ed25519|ecdsa|dsa)/, /^\.npmrc$/, /^\.netrc$/, /^\.pypirc$/, /credentials.*\.json$/i, /secrets?\.(json|ya?ml|toml)$/i, /service-account.*\.json$/i, /^\.dev\.vars$/, /auth\.json$/i, /storage-?state.*\.json$/i, /^cookies?\.(json|txt)$/i, /\.sqlite3?$/, /\.db$/, /^\.DS_Store$/];
 const KEEP = [/^\.env\.example$/, /^\.env\.sample$/];
-const LIMITS = { code: 60 * 2 ** 20, sections: 30, source: 300 * 1024, sources: 8 * 2 ** 20, siteFiles: 3000, siteFile: 25 * 2 ** 20, live: 120 * 2 ** 20, logo: 256 * 1024, sectionCode: 512 * 1024 };
+const LIMITS = { code: 60 * 2 ** 20, sections: 30, source: 300 * 1024, sources: 8 * 2 ** 20, siteFiles: 3000, siteFile: 25 * 2 ** 20, live: 120 * 2 ** 20, pages: 300, logo: 256 * 1024, sectionCode: 512 * 1024 };
 
 const isSecret = (name) => !KEEP.some((r) => r.test(name)) && SECRET.some((r) => r.test(name));
 const skipped = (rel) => rel.split('/').some((part, i, all) => (i < all.length - 1 ? SKIP_DIRS.has(part) : isSecret(part)));
@@ -508,7 +508,38 @@ async function unseenFiles(context, dir, listed, rebuild, seen, budget) {
   return files.sort((a, b) => (a.path < b.path ? -1 : 1));
 }
 
-async function snapshot(context, page, rebuild, out, { dir = null, listed = [] } = {}) {
+// The rebuild's own pages its links lead to, same origin, breadth first from the entry: each is opened and scrolled like
+// the entry, so a multi-page rebuild is whole in the live copy.
+async function visitPages(page, rebuild) {
+  const origin = new URL(rebuild).origin, entry = new URL(rebuild).pathname;
+  const done = new Set([entry]), queue = [], pages = [entry];
+  // A link that is only a #hash stays on its page, even where a <base> points it elsewhere.
+  const links = () => page.evaluate(() => [...document.querySelectorAll('a[href]')].filter((a) => !a.getAttribute('href').startsWith('#')).map((a) => a.href));
+  const add = (hrefs) => {
+    for (const h of hrefs) {
+      const u = new URL(h);
+      if (u.origin !== origin || /\.[a-z0-9]{2,5}$/i.test(u.pathname) && !/\.html?$/i.test(u.pathname) || done.has(u.pathname)) continue;
+      done.add(u.pathname);
+      queue.push(u.pathname);
+    }
+  };
+  add(await links());
+  while (queue.length && pages.length < LIMITS.pages) {
+    const p = queue.shift();
+    const res = await page.goto(origin + p, { waitUntil: 'load', timeout: 60000 }).catch(() => null);
+    if (!res || res.status() !== 200 || !/text\/html/.test(res.headers()['content-type'] || '')) continue;
+    pages.push(p);
+    await page.waitForTimeout(500);
+    await scrollPage(page, { waitMs: 60 });
+    add(await links());
+  }
+  if (queue.length) process.stderr.write(`${queue.length} more pages are left out of the live copy, which holds at most ${LIMITS.pages}.\n`);
+  await page.goto(rebuild, { waitUntil: 'load', timeout: 60000 });
+  await page.waitForTimeout(500);
+  return pages;
+}
+
+async function snapshot(context, page, rebuild, out, { dir = null, listed = [], pages: follow = false } = {}) {
   const origin = new URL(rebuild).origin;
   const seen = new Map();
   page.on('response', (res) => {
@@ -538,6 +569,7 @@ async function snapshot(context, page, rebuild, out, { dir = null, listed = [] }
   }
   const entry = new URL(rebuild).pathname + new URL(rebuild).search;
   if (!seen.has(entry)) throw new Error(`${rebuild} did not load as a page`);
+  const pages = follow ? await visitPages(page, rebuild) : null;
   if (seen.size > LIMITS.siteFiles) throw new Error(`the page loads ${seen.size} files, over the ${LIMITS.siteFiles} limit: share a production build`);
   fs.mkdirSync(path.join(out, 'site'), { recursive: true });
   const files = [];
@@ -566,7 +598,7 @@ async function snapshot(context, page, rebuild, out, { dir = null, listed = [] }
     fs.writeFileSync(path.join(out, 'site', key), body);
     files.push({ path: f.path, key, type: f.type, size: body.length });
   }
-  return { entry, files };
+  return { entry, ...(pages ? { pages } : {}), files };
 }
 
 
@@ -704,7 +736,7 @@ async function shootPhone(browser, rebuild, out, settleMs) {
   }
 }
 
-async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', sectionSelector = null, settleMs = 1000, version = null, category = null, lookup = true, shrink = true }) {
+async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', sectionSelector = null, settleMs = 1000, version = null, category = null, lookup = true, shrink = true, pages = false }) {
   const parsed = new URL(original);
   let chosen = cleanCategory(category, '--category');
   if (!/^https?:$/.test(parsed.protocol)) throw new Error(`--url takes the original's http(s) address, not "${original}"`);
@@ -722,7 +754,7 @@ async function buildPack({ dir, original, rebuild, out, viewport = 'desktop', se
   try {
     const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile, hasTouch: vp.mobile });
     const page = await context.newPage();
-    site = await snapshot(context, page, rebuild, out, { dir, listed });
+    site = await snapshot(context, page, rebuild, out, { dir, listed, pages });
     title = (await page.title()).slice(0, 120);
     const own = await page.evaluate(READ_HEAD);
     const marked = await page.evaluate(() => (document.querySelector('[data-roto-category]') || { getAttribute: () => null }).getAttribute('data-roto-category'));
@@ -823,7 +855,7 @@ function describe(out, manifest) {
   const total = files.reduce((n, f) => n + f.size, 0);
   return [
     `Pack in ${out} (${mb(total)}):`,
-    `  the page as it runs (${manifest.site.files.length} files), so the gallery can show it live`,
+    manifest.site.pages ? `  the site as it runs: ${manifest.site.pages.length} pages, ${manifest.site.files.length} files, so the gallery can show it live` : `  the page as it runs (${manifest.site.files.length} files), so the gallery can show it live`,
     `  ${manifest.sections.length} sections, each with a screenshot${manifest.sections.some((s) => s.code) ? ` and ${manifest.sections.every((s) => s.code) ? '' : 'some with '}its own code` : ''}${manifest.category ? `, filed under ${manifest.category}` : ''}`,
     `  the code: ${manifest.code.files} files, ${mb(manifest.code.bytes)} (.env files, keys and node_modules are left out)`,
     `  the original's address: ${manifest.original}${manifest.name ? `, shown as ${manifest.name}` : ''}${manifest.logo ? ' with its icon' : ''}`,
